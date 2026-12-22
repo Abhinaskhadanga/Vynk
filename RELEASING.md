@@ -19,7 +19,7 @@ The test package is unsigned and cannot update an installed copy. The scripted c
 
 ## GitHub Actions
 
-1. Keep the repository private. Restrict pushes to main and release tags to trusted maintainers. Permit the release workflow to write repository contents.
+1. This repository is public. Keep signing keys and service credentials outside Git. Restrict pushes to main and release tags to trusted maintainers. Permit the release workflow to write repository contents.
 2. To enable Stable signing, use GitHub Actions repository secrets VYNK_KEYSTORE_BASE64 and VYNK_KEYSTORE_PASSWORD. Use only the original Stable PKCS12 key with alias connectchat and the matching password. Do not generate a replacement key for existing users. Never put credentials in the repository, terminal arguments, release notes or chat. If both secrets are missing the workflow creates an unsigned draft prerelease. A partial configuration fails.
 3. For a new release, update package.json, Android versionName and increasing versionCode, client version strings, web and redirect download routes, and the version-specific checks. Keep redirects for past APKs. Set android/previous-version to the last signed Stable version available in Releases. Add docs/releases/vX.Y.Z.md with the new results. Update the pinned local APK digest in scripts/embed.mjs when staging a new Stable APK locally. The automation supplies a digest for its verified build in a temporary copy.
 4. Review, commit and push the changes. Push an annotated tag matching package.json, for example `git tag -a v5.20.1 -m "Vynk 5.20.1"` followed by `git push origin v5.20.1`. Alternatively run the Vynk release workflow manually from main. It targets the selected commit. Only dispatch for a version without an existing release.

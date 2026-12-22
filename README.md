@@ -1,7 +1,10 @@
 # Vynk 5.20.0
+
+[Android APK](https://github.com/Abhinaskhadanga/Vynk/releases/download/v5.20.0/Vynk-5.20.0.apk) · [Project ZIP](https://github.com/Abhinaskhadanga/Vynk/releases/download/v5.20.0/Vynk-5.20.0.zip) · [Release notes and checksums](https://github.com/Abhinaskhadanga/Vynk/releases/tag/v5.20.0) · [Benchmarks](PERFORMANCE.md)
+
 See [RELEASING.md](RELEASING.md) for the GitHub build workflow, signing and required release assets.
 
-## Vynk 5.20.0
+## Android upgrade
 
 Install the signed APK over 5.19.0 Stable. Keep the encrypted backup and leave app data in place. The Android package, signing certificate, web origin, device identities, wallpaper database and backup format stay the same.
 
