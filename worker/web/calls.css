@@ -1,0 +1,60 @@
+.quick-alert{display:block;width:100%;padding:9px;font-size:14px;color:var(--green);font-weight:600}
+.call-alert-link{margin-top:-12px}
+.call-detail{color:#bee8db;font-size:14px;margin-bottom:14px}
+.call-overlay{overflow:auto;background:radial-gradient(ellipse at 50% 15%,#225f54,#082e29 80%)}
+.call-card{width:min(840px,100%);margin:auto}
+.videos{position:relative;align-items:center;max-width:100%;margin:auto}
+.videos #remoteVideo,.videos .relay-frame{width:auto;max-width:100%;height:auto;max-height:51dvh;border-radius:16px;object-fit:contain}
+.videos .relay-frame{width:min(100%,570px)}
+.videos #localVideo{position:absolute;width:24%;max-height:21vh;right:3%;bottom:4%;box-shadow:0 2px 20px #0004;transform:scaleX(-1);border:2px solid #fff6}
+.videos:has(#localVideo:not([hidden])){min-height:24vh}
+.call-buttons button{border-radius:22px;padding:13px 17px}
+.call-buttons button.danger{background:#c63845}.call-buttons button.primary{background:#008e6e}
+.alert-info .primary{width:100%;margin:15px 0}
+.alert-info p{font-size:15px;line-height:1.45}
+@media(max-height:640px){.call-card .avatar{display:none}.call-card h2{margin:0}.call-card p{margin:6px}.call-buttons{margin-top:8px}}
+
+/* Keep primary controls in reach while leaving room for shared documents. */
+#callOverlay{
+ background:radial-gradient(ellipse at 50% 5%,#193e46,transparent 67%),#081419;
+ color:#f4fafb;padding:clamp(10px,3vw,24px);padding-bottom:max(16px,env(safe-area-inset-bottom));
+}
+#callOverlay .call-card{display:flex;align-items:center;flex-direction:column;width:min(960px,100%);min-width:0}
+#callAvatar{width:104px;height:104px;margin:0 auto 16px;box-shadow:0 0 0 5px #ffffff13,0 12px 42px #0003;overflow:hidden}
+#callOverlay h2{font-size:clamp(20px,4vw,30px);letter-spacing:-.45px;max-width:100%;margin:0;overflow-wrap:anywhere}
+#callText{font-variant-numeric:tabular-nums;color:#c3d9da;margin:6px 0;font-size:15px}
+#callOverlay .call-detail{font-size:12px;margin:0 0 5px;color:#9ab9bb}
+#callOverlay .call-detail:empty{display:none}
+#callOverlay .videos{width:100%;margin:4px 0;position:relative}
+#callOverlay:is(.video-mode,.presenting) #callAvatar{display:none}
+#callOverlay .videos :is(#remoteVideo,.relay-frame,canvas){max-height:calc(100dvh - 280px);max-width:100%;border-radius:18px;object-fit:contain;background:#061014}
+#callOverlay.presenting .videos :is(#remoteVideo,.relay-frame){width:100%;height:calc(100dvh - 286px)}
+#callOverlay.presenting #localVideo{display:none}
+#callOverlay .videos #localVideo{width:min(25%,164px);height:auto;min-height:0;border:2px solid #ffffff5c;border-radius:14px}
+#callButtons{margin:16px auto 0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:8px;background:#ffffff0b;border:1px solid #ffffff18;border-radius:26px;max-width:100%}
+#callButtons button{color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-height:62px;padding:8px 12px;border-radius:19px;background:#294149;font-size:13px;font-weight:550;line-height:1.2;min-width:66px;transition:background .15s}
+#callButtons button[hidden]{display:none}
+#callButtons button:active{background:#496369}
+#callButtons button:focus-visible{outline:3px solid #97f9df}
+#callButtons #endCall{background:#ce3644}
+#callButtons #acceptCall{background:#007d65}
+#callButtons .sharing,#callButtons button[aria-pressed=true]{background:#e0fff6;color:#0b4536}
+#callButtons button:disabled{opacity:.68}
+.share-note{font-size:13px;background:#0e433a;color:#c3ffec;line-height:1.4;padding:6px 14px;border-radius:22px;max-width:100%;overflow-wrap:anywhere}
+#callButtons :is(#toggleMic,#toggleCam,#endCall,#acceptCall,#shareScreen)::before{content:'';width:22px;height:22px;background:currentColor;mask:var(--glyph) center/contain no-repeat;-webkit-mask:var(--glyph) center/contain no-repeat}
+@media(max-width:460px){#callButtons{gap:4px;padding:6px;width:100%}#callButtons button{flex:1 1 0;min-width:0;font-size:11.5px;padding:7px 2px;min-height:68px}#callButtons #shareScreen{flex-grow:1.28}}
+@media(max-height:500px) and (orientation:landscape){
+ #callOverlay .call-card{display:grid;grid-template-columns:minmax(0,1fr) 185px;column-gap:12px}
+ #callOverlay .videos{grid-row:1/8;grid-column:1}
+ #callOverlay .videos :is(#remoteVideo,.relay-frame,canvas),#callOverlay.presenting .videos :is(#remoteVideo,.relay-frame){height:auto;max-height:86dvh}
+ #callOverlay .call-card>:not(.videos){grid-column:2}
+ #callButtons{padding:4px;gap:4px;margin-top:4px}
+ #callButtons button{width:80px;min-height:52px;font-size:11px;padding:4px 1px}
+ #callOverlay .call-detail{display:none}
+}
+#callButtons #toggleMic{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M9%205a3%203%200%200%201%206%200v7a3%203%200%200%201-6%200z%20M5%2010v2a7%207%200%200%200%2014%200v-2%20M12%2019v3%20M9%2022h6%22/%3E%3C/svg%3E")}
+#callButtons #toggleCam{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%205h11a1%201%200%200%201%201%201v12H3z%20M15%2010l6-4v12l-6-4%22/%3E%3C/svg%3E")}
+#callButtons #shareScreen{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M8%2018H2V4h20v14h-6%20M12%2021V9m-4%204%204-4%204%204%22/%3E%3C/svg%3E")}
+#callButtons #shareScreen.sharing{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%204h18v16H3z%20M9%209h6v6H9z%22/%3E%3C/svg%3E")}
+#callButtons #endCall{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M2%2013Q12%204%2022%2013l-2%204-5-2v-3H9v3l-5%202z%22/%3E%3C/svg%3E")}
+#callButtons #acceptCall{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%204l5-1%202%205-2%202q2%204%206%206l2-2%205%202-1%205Q5%2020%203%204Z%22/%3E%3C/svg%3E")}

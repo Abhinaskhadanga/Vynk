@@ -1,0 +1,1 @@
+CREATE TABLE status_views (sid TEXT NOT NULL REFERENCES status(id) ON DELETE CASCADE, viewer TEXT NOT NULL REFERENCES users(id), viewed INTEGER NOT NULL, PRIMARY KEY(sid,viewer));

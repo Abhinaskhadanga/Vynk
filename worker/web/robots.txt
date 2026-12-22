@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /google.html
+
+Sitemap: https://connectchat-akh-7ed05.prajwal-9637.chatgpt.site/sitemap.xml

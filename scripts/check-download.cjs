@@ -1,0 +1,53 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs')
+;(async()=>{
+ const {database}=await import('./db.mjs'),{default:app}=await import('../dist/server/index.js')
+ const env=database()
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+ try{
+ for(const ua of ['Android','iPhone','Android ConnectChatAndroid/5.20.0','Desktop']){
+  const page=await browser.newPage({serviceWorkers:'block',userAgent:'Mozilla/5.0 '+ua,viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+  page.setDefaultTimeout(22000)
+  const errors=[]
+  page.on('pageerror',err=>errors.push(err.message))
+  await page.route('**/*',async route=>{
+   const req=route.request()
+   if(!req.url().startsWith('https://mobile.test/'))return route.abort()
+   const response=await app.fetch(new Request(req.url(),{method:req.method(),headers:await req.allHeaders(),body:req.postDataBuffer()||undefined}),env)
+   await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
+  })
+  await page.goto('https://mobile.test/')
+  await page.waitForTimeout(450)
+  assert.deepEqual(errors,[])
+  assert.match(await page.title(),/^Vynk/)
+  assert.equal(await page.locator('.auth-card h1').innerText(),'Vynk')
+  assert.match(await page.locator('.brand-icon').evaluate(e=>getComputedStyle(e).backgroundImage),/icon-192.png/)
+  const btn=page.locator('.auth-card .cc-get')
+  if(ua==='Android'){
+   await page.screenshot({path:'/tmp/mobile73.png'})
+   assert.ok(await btn.isVisible())
+   assert.equal(await btn.getAttribute('download'),'Vynk-5.20.0.apk')
+   const response=await app.fetch(new Request(await btn.evaluate(b=>b.href)),env)
+   assert.match(response.headers.get('content-disposition'),/attachment/)
+   assert.ok(Buffer.from(await response.arrayBuffer()).equals(fs.readFileSync('release/Vynk-5.20.0.apk')))
+   await page.click('#signupTab')
+   await page.fill('#authName','Download tester');await page.fill('#authHandle','mobile_tester');await page.fill('#authPassword','temp-local-72')
+   await page.click('#authSubmit')
+   await page.waitForSelector('.sidebar .cc-get')
+   assert.equal(await page.locator('.side-head .eyebrow').textContent(),'Vynk')
+   assert.equal(await page.locator('.sidebar .cc-install-info strong').textContent(),'Vynk')
+   await page.screenshot({path:'/tmp/sidebar73.png'})
+   await page.click('.sidebar .cc-dismiss')
+   await page.locator('[data-tab=settings]:visible').first().click()
+   await page.waitForSelector('#list .cc-get-again')
+   await page.reload()
+   assert.equal(await page.locator('.cc-install').count(),0)
+  }else if(ua==='iPhone'){
+   await btn.click()
+   assert.ok(await page.getByText(/Open this page in Safari/).isVisible())
+   assert.equal(await page.locator('a[href$=".apk"]').count(),0)
+  }else assert.equal(await page.locator('.cc-install').count(),0)
+  assert.deepEqual(errors,[])
+  console.log('PASS',ua);await page.close()
+ }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

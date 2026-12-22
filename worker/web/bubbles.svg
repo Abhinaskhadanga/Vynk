@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 390" fill="none">
+ <defs>
+  <linearGradient id="ice" x1=".28" y1="0" x2=".68" y2="1"><stop stop-color="#fff"/><stop offset=".41" stop-color="#f7fbff"/><stop offset=".84" stop-color="#e0eaff"/><stop offset="1" stop-color="#b7cdff"/></linearGradient>
+  <linearGradient id="edge" x1=".2" x2=".65" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#ecf8ff"/><stop offset="1" stop-color="#99b9ff"/></linearGradient>
+  <linearGradient id="azure" x1=".15" y1="0" x2=".85" y2=".92"><stop stop-color="#83eaff"/><stop offset=".27" stop-color="#36aaff"/><stop offset=".68" stop-color="#1472ff"/><stop offset="1" stop-color="#485afa"/></linearGradient>
+  <linearGradient id="gleam" x2=".4" y2="1"><stop stop-color="white" stop-opacity=".92"/><stop offset=".44" stop-color="#bffaff" stop-opacity=".6"/><stop offset="1" stop-color="#8ec2ff" stop-opacity=".1"/></linearGradient>
+  <linearGradient id="ink" x1=".2" x2=".84" y2="1"><stop stop-color="#62c8ff"/><stop offset=".62" stop-color="#3782fa"/><stop offset="1" stop-color="#6354ed"/></linearGradient>
+  <radialGradient id="dot" cx=".35" cy=".22" r=".78"><stop stop-color="white"/><stop offset=".65" stop-color="#f6faff"/><stop offset="1" stop-color="#d0e7ff"/></radialGradient>
+  <filter id="shadow" x="-.35" y="-.4" width="1.7" height="2"><feDropShadow dx="3" dy="17" stdDeviation="17" flood-color="#3a67cf" flood-opacity=".27"/></filter>
+  <filter id="lift" x="-.7" y="-.7" width="2.4" height="2.4"><feDropShadow dx="1" dy="5" stdDeviation="4" flood-color="#163fc6" flood-opacity=".33"/></filter>
+  <filter id="soft"><feGaussianBlur stdDeviation="5"/></filter>
+  <path id="front" d="M105 213C105 151 154 113 239 113S373 151 373 213C373 274 319 315 234 315Q214 315 196 311Q165 334 130 332Q123 331 129 325Q148 305 149 291Q105 263 105 213Z"/>
+  <path id="back" d="M241 144Q241 50 359 50Q478 50 478 144Q478 185 441 209Q443 227 458 240Q464 247 452 246Q420 245 396 229Q378 233 356 233Q241 233 241 144Z"/>
+ </defs>
+ <g transform="translate(9 -16) rotate(9 362 150)">
+  <use href="#back" transform="translate(0 5)" fill="#adc8ff" filter="url(#shadow)"/>
+  <use href="#back" fill="url(#ice)" stroke="url(#edge)" stroke-width="4"/>
+  <path d="M265 97Q304 42 411 66" stroke="white" stroke-width="10" stroke-linecap="round" filter="url(#soft)"/>
+  <g stroke="url(#ink)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+   <path d="m322 135 24 22 40-46"/><path d="m368 147 12 10 40-46"/>
+  </g>
+ </g>
+ <g transform="rotate(-9 242 220)">
+  <use href="#front" transform="translate(0 6)" fill="#3566ed" filter="url(#shadow)"/>
+  <use href="#front" fill="url(#azure)" stroke="url(#gleam)" stroke-width="4"/>
+  <path d="M125 178Q154 114 260 121" opacity=".5" stroke="white" stroke-width="6" stroke-linecap="round" filter="url(#soft)"/>
+  <path d="M121 177Q148 123 219 118" opacity=".85" stroke="url(#gleam)" stroke-width="2" stroke-linecap="round"/>
+  <g filter="url(#lift)" fill="url(#dot)"><circle cx="184" cy="215" r="19"/><circle cx="239" cy="215" r="19"/><circle cx="294" cy="215" r="19"/></g>
+ </g>
+ <g filter="url(#shadow)" transform="rotate(-14 112 83)"><rect x="73" y="44" width="78" height="78" rx="26" fill="url(#ice)" stroke="white" stroke-width="2"/>
+  <path d="M94 68q-3 24 26 33q10 3 11-10l-11-5-5 5q-9-4-12-12l5-5-5-10q-6-2-9 4Z" fill="url(#ink)"/>
+ </g>
+ <g filter="url(#shadow)" transform="rotate(13 445 308)"><rect x="411" y="274" width="68" height="68" rx="23" fill="url(#ice)" stroke="white" stroke-width="2"/>
+  <g fill="url(#ink)"><rect x="426" y="296" width="25" height="24" rx="6"/><path d="m454 303 8-6q3-2 3 2v18q0 4-3 2l-8-6Z"/></g>
+ </g>
+</svg>

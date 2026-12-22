@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS fcm_devices(
+ token TEXT PRIMARY KEY,
+ session_hash TEXT NOT NULL UNIQUE REFERENCES sessions(token) ON DELETE CASCADE,
+ created INTEGER NOT NULL
+);

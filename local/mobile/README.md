@@ -1,0 +1,6 @@
+# Native development wrapper (not a finished native app)
+This folder supplies a Capacitor project scaffold, not an APK or IPA. Set `server.url` in `capacitor.config.json` to your trusted HTTPS ConnectChat installation for development. Never set cleartext or allow arbitrary origins. The remote-server mode is a development convenience, not a recommended App Store production architecture.
+
+Install Node.js 22+, Android Studio with the SDK and Java required by Capacitor 7. From this directory run `npm install`, `npm run android`, `npm run sync`, `npm run open:android`. Configure camera and microphone permissions in the generated Android project, verify WebRTC and cookie persistence, then build a debug APK in Android Studio. For iOS, use macOS and Xcode with signing credentials; `npm run ios`, `npm run sync`, `npm run open:ios`. Add camera/microphone usage descriptions and test permission flows. Native push, background calls, deep links and store compliance require additional native work. Production release needs signing, privacy review, native integration and a secure bundled frontend/API design.
+
+Neither native platform has been compiled or tested here. A PWA can be installed without this wrapper once the web app is hosted over HTTPS.

@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="en"><meta charset=utf-8><title>Vynk media checks</title>
+<style>body{font-family:system-ui}iframe{width:48%;height:560px}button{padding:10px;margin-right:6px}pre{font-size:16px}</style>
+<h2>Vynk local media checks</h2>
+<p>Two disposable accounts, generated audio and moving test patterns. No camera or microphone.</p>
+<button onclick="test('voice','direct')">WebRTC voice</button><button onclick="test('video','direct')">WebRTC video</button><button onclick="test('voice','compat')">HTTPS voice</button><button onclick="test('video','compat')">HTTPS video</button>
+<button onclick="test('video','auto')">Automatic video</button><button onclick="test('voice','auto')">Automatic voice</button><pre id="result">Waiting for two accounts</pre>
+<iframe title="Caller" src="/qa/a"></iframe>
+<iframe title="Receiver" src="/qa/b"></iframe>
+<script>
+const [a,b]=Array.from(document.querySelectorAll('iframe'),x=>x.contentWindow)
+const result=document.getElementById('result')
+const ready=setInterval(()=>{if(a.qaReady&&b.qaReady){clearInterval(ready);result.innerText='Both accounts ready'}},500)
+async function test(kind,route){
+ for(const btn of document.querySelectorAll('button'))btn.disabled=true
+ result.innerText='Starting '+route+' '+kind
+ a.prepare(route);b.prepare(route)
+ const start=Date.now()
+ try{
+  await a.dial(kind)
+  let answered=false
+  while(Date.now()-start<30000){
+   await new Promise(resolve=>setTimeout(resolve,400))
+   if(!answered&&b.canAnswer()){answered=true;await b.answerTest()}
+   const report=[await a.measure(),await b.measure()]
+   result.innerText=kind+' '+route+'\n'+report.map(x=>JSON.stringify(x)).join('\n')
+   if(report.every(x=>x.audio>0&&(route==='auto'?x.path!=='waiting':x.path===route)&&(kind==='voice'||x.video>1))){
+    result.innerText+='\nPASS · bidirectional '+kind+' on '+route
+    return
+   }
+  }
+  result.innerText+='\nFAILED · timed out'
+ }catch(e){result.innerText+='\n'+e.message}
+ finally{await a.finish();await b.finish();for(const btn of document.querySelectorAll('button'))btn.disabled=false}
+}
+</script></html>
