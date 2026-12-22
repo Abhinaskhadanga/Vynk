@@ -1,0 +1,17 @@
+{
+  "name": "connectchat",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Independent messaging application with experimental encryption and optional integrations",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "optionalDependencies": {
+    "qrcode": "^1.5.4",
+    "web-push": "^3.6.7"
+  }
+}

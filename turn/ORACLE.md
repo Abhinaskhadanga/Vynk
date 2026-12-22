@@ -1,0 +1,8 @@
+# Oracle Cloud deployment checklist
+
+No cloud resources have been provisioned by this package. Check the tenancy’s home region and available Always Free quota in the [Oracle Console](https://cloud.oracle.com/). See [Oracle's current limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm). Stop if there is no free capacity or any line item requires payment.
+
+1. Choose a dedicated, free-eligible VM with a supported Linux image, a public subnet, internet gateway and a public IPv4 address. Check shape, image, boot volume, IP and outbound transfer costs, including existing usage. Do not upgrade the account for this setup. Keep private SSH keys on your own device.
+2. Record both public and private addresses from the primary network interface. Use an unproxied DNS record and matching TLS certificate. Restrict SSH to the administrator's network. Review the narrow TURN ports in README.md in both the VM firewall and the dedicated network security group. Avoid changing a shared subnet's rules.
+3. The scripts expect Debian-style coturn package layout, systemd and the turnserver user. Check those on the installed image before using them. Run configure.sh with the public IP first and the private interface IP second. Follow README.md for certificate installation and server-side configuration. Keep the secret off the client.
+4. Confirm a call displays the TURN relay label before reporting relay coverage. Monitor outbound transfer, credential errors and available quota, especially on a paid tenancy. Shut down and release resources you no longer need after reviewing any stored data.

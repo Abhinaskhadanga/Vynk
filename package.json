@@ -1,0 +1,13 @@
+{
+  "name": "connectchat-hosted",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "validate": "node scripts/validate-artifact.mjs",
+    "dev": "bash scripts/build.sh && node scripts/dev.mjs",
+    "qa:calls": "bash scripts/build.sh && CALL_QA=1 node scripts/dev.mjs",
+    "test": "npm run build && npm run validate && node scripts/check.mjs && node scripts/check-google.mjs && node scripts/check-recovery.mjs && node scripts/check-passkeys.mjs && node scripts/check-conversations.mjs && node scripts/check-motion.mjs && node scripts/check-pins.mjs && node scripts/check-once.mjs && node scripts/check-location.mjs && node scripts/check-update.mjs && node scripts/check-accounts.mjs && node scripts/check-alerts.mjs && node scripts/check-fcm.mjs"
+  },
+  "version": "5.20.0"
+}

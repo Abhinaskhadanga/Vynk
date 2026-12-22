@@ -1,0 +1,35 @@
+# ConnectChat 2.2 — Advanced Messaging Prototype
+An independent WhatsApp-inspired app. Not affiliated with WhatsApp or Meta. Builds on v1 without removing its messaging features. The app is not a production-secure or WhatsApp-scale replacement.
+
+## Start on Windows
+1. Install Node.js 22.13 or newer. Extract the ZIP into a writable folder.
+2. Open PowerShell inside `local`. Run `npm install` to enable the optional local QR renderer and web-push module. The core server needs no npm dependencies, so it also works without this step.
+3. Run `node server.js` (or double-click `start-windows.bat`). Visit http://localhost:3000. Use separate browser profiles for two accounts. To test additional features, open Settings or the three-dot menu of a conversation.
+4. Run `npm test` for the API and cryptographic regression tests.
+
+Existing v1 data can be migrated by stopping v1, backing up its entire data directory, and placing the copy in v2's `data/` folder. Test on the copy first. No existing data is included in this ZIP.
+
+## Included features and limits
+- v1: direct/group text messaging, files, voice recording, message actions, history, typing, presence, status updates, privacy controls, direct WebRTC call signaling, dark mode, PWA.
+- Experimental text encryption: turn on in each chat on each sending browser. P-256 ephemeral ECDH, HKDF-SHA-256 and AES-256-GCM envelope encryption; non-extractable private keys in browser IndexedDB. Ciphertext sent to and stored on the server; the tests verify decryption, tamper rejection and rejection on a different chat/device. Every participant needs a registered key. This is **not Signal Protocol**: unauthenticated key directory, no identity verification, no forward secrecy against recipient key compromise, no key transparency, no recovery/revocation, no encrypted attachments, no metadata protection. A malicious server can substitute keys or change delivered JavaScript. Old history is not transferred to new devices; prior plaintext messages remain plaintext. Encryption is a local preference, not an enforced room-wide policy. Do not use for sensitive communication. No security audit has been performed.
+- Phone verification: Settings → Phone verification. Link a verified phone to an existing username/password account; then sign in by SMS from the login screen. Requires Twilio Verify credentials. No fake SMS codes.
+- Device linking: Settings → Linked devices. Generates a single-use bearer token valid for two minutes; QR rendering uses local `qrcode` optional dependency. Scan with a trusted camera or copy link to another browser. Anyone possessing the link may sign in; use only on your own device. This is session pairing, not full multi-device synchronization or device management. No past encrypted history recovery.
+- Communities and channels: Settings → Communities & channels. Create a named community and attach owned groups/channels. Channel owner can post; selected subscribers can read. Membership is invitation by user selection at creation, not public discovery, moderation, or WhatsApp-grade community administration.
+- Push: optional web-push/VAPID and service worker. Generic notification content; no message body. Requires HTTPS, supported browser, user permission and keys. Not tested with actual provider delivery; native push and subscription lifecycle management are not complete.
+- Group video: chat menu → Join group video room. Small mesh WebRTC room, maximum six participants; each explicitly joins. STUN-only default; a production TURN/SFU and full call lifecycle are needed. Signaling authorization tested; real audio/video not verified.
+- Disappearing messages: choose off, one minute, one day, seven days, or 90 days in chat menu. New messages are expired by server on request or every 30 seconds. Tombstones remain; old backups, previously downloaded files and screenshots cannot be erased. Not guaranteed forensic deletion.
+- AI: Settings → AI assistant, explicit question only sent to Gemini. Requires server API key; no chat history sent automatically. AI provider response not tested.
+- Docker and persistent-volume single-instance hosting scaffold. Distributed design notes below; no load test or horizontally scaled runtime.
+- Android/iOS: PWA plus Capacitor development scaffold in `mobile/`. No compiled APK, IPA, native notification integrations or store submission.
+
+## Optional integrations
+Copy `.env.example` to `.env`, set values, then start with `node --env-file=.env server.js`. Keep `.env` out of Git. `npm install` adds the optional QR and push dependencies. For VAPID keys run `npx web-push generate-vapid-keys` after installation. SMS requires a Twilio Verify service; enter account SID, auth token and service SID. Gemini needs an API key and model your account supports. Provider usage may cost money. Do not paste secrets into the client code. No external services configured in this ZIP.
+
+## Private server deployment
+`docker compose up --build -d` with a copied `.env` starts a single persistent service on loopback only. It is not accessible from the public internet by default. Configure an authenticated private VPN/access gateway and a TLS reverse proxy to 127.0.0.1:3000 before remote use; set COOKIE_SECURE=1 and PUBLIC_ORIGIN to the exact HTTPS origin. The reverse proxy must preserve the external Host header. Never expose the default HTTP login remotely. Back up the persistent volume securely; use access controls. Docker setup is supplied but was not executed here. The hosted account version is separate and requires its own registration. Vercel-style ephemeral serverless filesystem storage is unsuitable for this SQLite architecture.
+
+## Distributed architecture roadmap (design only)
+To scale beyond the prototype: replace SQLite and per-process rate limits with PostgreSQL and Redis; use WebSockets with cross-node pub/sub; move media to private object storage with authorization; add transactional outbox, delivery receipts, retries, background workers, distributed rate limits and device/session management; use TURN and SFU for calls; use audited Signal-compatible encryption and key management; implement abuse controls, logging, backup/restore and security review; load-test realistic usage before claims about throughput or latency. Current app uses polling and local SQLite and should run as one process.
+
+## Verification in this build
+`npm test` passed both suites (v1 regression and v2 advanced test). Covers three independent accounts, direct/group messages, attachments, read receipts, reactions, blocking, call signaling, unauthorized access denial, ciphertext round trip and tamper rejection, pairing token reuse rejection, expiry, channel authorization, community membership, group-room signaling and disabled-provider guards. JavaScript syntax checks passed. Account and invite flows were checked with temporary local browser profiles. QR rendering, SMS, push, live AI, media calls, Docker hosting and native mobile builds were not end-to-end verified. No external deployment or production security audit completed.
