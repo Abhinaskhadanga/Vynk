@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS live_locations (
+ mid INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ cid TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+ owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ audience TEXT NOT NULL,
+ point TEXT NOT NULL,
+ updated INTEGER NOT NULL,
+ until_ms INTEGER NOT NULL,
+ UNIQUE(owner,cid)
+);
+CREATE INDEX IF NOT EXISTS location_freshness ON live_locations(updated);

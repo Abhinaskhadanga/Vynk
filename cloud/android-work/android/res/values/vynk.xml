@@ -1,0 +1,4 @@
+<resources>
+ <string name="vynk_name" translatable="false">Vynk Cloud</string>
+ <color name="vynk_navy">#03032A</color>
+</resources>

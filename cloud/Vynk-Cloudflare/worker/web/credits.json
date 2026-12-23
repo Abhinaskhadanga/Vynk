@@ -1,0 +1,6 @@
+{
+ "hindi.mp3":{"title":"Binbataye","artist":"Gadadharadas","source":"https://commons.wikimedia.org/wiki/File:Binbataye_Hindi_pop.oga","license":"https://creativecommons.org/licenses/by-sa/3.0/"},
+ "odia.mp3":{"title":"Dhumpa Sangitare Bali","artist":"Gadadhara Dhumpa Parisada, recorded by Prateek Pattanaik","source":"https://commons.wikimedia.org/wiki/File:Dhumpa_Sangita_of_Khandapada,_Odisha_by_Gadadhara_Dhumpa_Parisada.ogg","license":"https://creativecommons.org/licenses/by-sa/4.0/"},
+ "changes":"Both recordings were excerpted, normalized, faded and converted to mono MP3.",
+ "bollywood.mp3":{"title":"Dhol Ki Raat","artist":"Vynk original instrumental"}
+}

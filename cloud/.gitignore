@@ -1,0 +1,8 @@
+android-work/private/
+android-work/build/
+android-work/checks/in/
+*.p12
+*.jks
+*.keystore
+*Password*.txt
+.env*

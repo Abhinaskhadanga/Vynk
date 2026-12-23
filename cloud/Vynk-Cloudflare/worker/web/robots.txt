@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /google.html
+
+Sitemap: __VYNK_ORIGIN__/sitemap.xml

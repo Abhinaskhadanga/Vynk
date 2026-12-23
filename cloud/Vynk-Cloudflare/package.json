@@ -1,0 +1,19 @@
+{
+  "name": "vynk-cloudflare",
+  "version": "5.20.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test.mjs",
+    "deploy": "npm test && wrangler d1 migrations apply DB --remote --config wrangler.jsonc && wrangler deploy --config wrangler.jsonc",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local --config wrangler.local.json --force && wrangler dev --local --config wrangler.local.json",
+    "preview": "npm run build && wrangler deploy --dry-run --config wrangler.jsonc"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

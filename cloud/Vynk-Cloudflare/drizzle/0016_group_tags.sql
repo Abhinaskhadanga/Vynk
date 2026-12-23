@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS group_tags (
+ cid TEXT NOT NULL, uid TEXT NOT NULL, tag TEXT NOT NULL,
+ PRIMARY KEY(cid,uid), FOREIGN KEY(cid,uid) REFERENCES members(cid,uid) ON DELETE CASCADE
+);
