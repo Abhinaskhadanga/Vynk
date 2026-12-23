@@ -1,0 +1,30 @@
+name: Import Vynk Cloud 5.20.3
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-cloud-703.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.event.before == 'c287260a467bb59eba929271d210d44ae247d6a5' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import Cloud source
+        run: |
+          set -eu
+          test ! -e cloud
+          curl -fsSL --retry 3 https://github.com/Abhinaskhadanga/Vynk/releases/download/v5.20.3/Vynk-Cloud-5.20.3-Source.zip -o /tmp/cloud.zip
+          echo 'b10220d63e61afd39877705fdfd94af32baae5c8bb85e824d5fb767c977a55dd  /tmp/cloud.zip' | sha256sum -c -
+          unzip -q /tmp/cloud.zip -d /tmp/import
+          mv /tmp/import/Vynk-Cloud-5.20.3 cloud
+          echo '0df1c9ea0b782e53aa13a0dae09c656ecf81a6e0556c79b108958b5c511213cf  cloud/Vynk-Cloudflare/release/Vynk-Cloud-5.20.3.apk' | sha256sum -c -
+          sed -i '1i# Vynk Cloud 5.20.3\n\n[Cloud source and deployment guide](cloud/README.md) · [Android Cloud release](https://github.com/Abhinaskhadanga/Vynk/releases/tag/v5.20.3)\n\nThe Cloud app uses its own Android package. The original project follows below.\n' README.md
+          git add -f cloud README.md
+          test "$(git ls-files cloud | wc -l)" -eq 147
+          test "$(git write-tree --prefix=cloud/)" = bfadb4041c98fe0a01882c45a7c2bae540bcd174
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Add verified Vynk Cloud 5.20.3 source and Android release under cloud/'
+          git push origin HEAD:main
