@@ -1,5 +1,11 @@
 # Vynk Cloud 5.20.3
 
+## Automatic deployment
+
+Push changes under `cloud/` to `main` to deploy the `vynk` Worker. Cloudflare Workers Builds watches `cloud/*` and runs `npm test` from `cloud/Vynk-Cloudflare`. After the tests pass, it runs `npx wrangler deploy --config wrangler.jsonc --keep-vars`. Preview builds are disabled.
+
+Apply required database migrations separately. Android source edits trigger the Worker build, but the build serves the signed APK in `Vynk-Cloudflare/release/`. To publish a new Android version, commit the signed APK and its matching `android.json` together. Keep signing keys and passwords outside Git. The manual deployment instructions below are a fallback.
+
 [Website](https://vynk.abhinas-apps.workers.dev/) · [Latest Android APK](https://vynk.abhinas-apps.workers.dev/download/Vynk-Cloud.apk) · [Release feed](https://vynk.abhinas-apps.workers.dev/android-release.json)
 
 ## Test the update from 5.20.2
