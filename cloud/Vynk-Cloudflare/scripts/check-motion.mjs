@@ -67,10 +67,16 @@ const tuning={}
 runInNewContext(src.slice(src.indexOf('function videoPlan'),src.indexOf('function watchBandwidth')),tuning)
 const {videoPlan,bandwidthStep}=tuning
 assert(videoPlan(60,0).maxBitrate>videoPlan(30,0).maxBitrate)
+// A healthy 5 Mbps loopback previously collapsed to level 3 within 7.5 s.
+for(const [rate,expected] of [[5116000,0],[0,1],[120000,3]]){
+ let level=0,good=0
+ for(let i=0;i<8;i++)[level,good]=bandwidthStep(level,good,rate,0,.03,'bandwidth',videoPlan(60,level).maxBitrate)
+ assert.equal(level,expected)
+}
 for(const fps of [24,30,60]){
  for(let level=0;level<4;level++){
   const plan=videoPlan(fps,level)
-  assert(!Object.hasOwn(plan,'maxFramerate'))
+  assert.equal(plan.maxFramerate,Math.min(fps,[60,30,24,15][level]))
   for(const stress of [[0,.10,.05,'none'],[0,0,.5,'none'],[0,0,.05,'cpu'],[plan.maxBitrate*.4,0,.02,'none']]){
    const [next]=bandwidthStep(level,0,...stress,plan.maxBitrate)
    assert.equal(next,Math.min(3,level+1))

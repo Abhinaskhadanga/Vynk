@@ -115,8 +115,18 @@ if(!p.startsWith('/api/')){
  const key=p==='/'||p==='/index.html'?'web.html':p==='/about'?'about.html':p.slice(1)
  if(Object.hasOwn(bundles,key)){
   const js=key.endsWith('.js')
-  if(!compiled.has(key))compiled.set(key,new Blob(bundles[key].flatMap(file=>[bytes(assets[file]),js?'\n;\n':'\n'])))
-  return new Response(compiled.get(key),{headers:{'content-type':js?mime.js:mime.css,'cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff'}})
+  const compressed=bundles[key][0]+'.gz'
+  const gzip=!!assets[compressed]&&(request.headers.get('accept-encoding')||'').split(',').some(part=>{
+   const match=/^gzip(?:\s*;\s*q\s*=\s*([01](?:\.\d{0,3})?))?$/i.exec(part.trim())
+   const quality=Number(match?.[1]??1)
+   return match&&quality>0&&quality<=1
+  })
+  const cacheKey=gzip?compressed:key
+  if(!compiled.has(cacheKey)){
+   const chunks=gzip?[bytes(assets[compressed])]:bundles[key].flatMap(file=>[bytes(assets[file]),js?'\n;\n':'\n'])
+   compiled.set(cacheKey,new Blob(chunks))
+  }
+  return new Response(compiled.get(cacheKey),{encodeBody:'manual',headers:{vary:'Accept-Encoding',...(gzip?{'content-encoding':'gzip'}:{}),'content-type':js?mime.js:mime.css,'cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff'}})
  }
  if(!Object.hasOwn(assets,key))return new Response('Missing',{status:404})
  let content=bytes(assets[key])
@@ -1170,7 +1180,7 @@ if(p==='/api/profile'&&post){
  }
  return ok({ok:true})
 }
-if(p==='/api/signal'&&method==='POST'){let target=clean(b.target,80),v=b.payload;if(JSON.stringify(v||{}).length>65536)fail(400,'Signal too large');if(!target||!v||!['offer','answer','ice','hangup','decline','fallback'].includes(v.type)||!clean(v.callId,80))fail(400,'Invalid call signal');if(!await one("SELECT 1 FROM members a JOIN members b ON a.cid=b.cid JOIN chats c ON c.id=a.cid WHERE a.uid=? AND b.uid=? AND c.kind='direct'",uid,target)||await blocked(uid,target))fail(403,'Contact unavailable')
+if(p==='/api/signal'&&method==='POST'){let target=clean(b.target,80),v=b.payload;if(JSON.stringify(v||{}).length>65536)fail(400,'Signal too large');if(!target||!v||!['offer','answer','ice','hangup','decline','fallback','restart-request','restart-offer','restart-answer'].includes(v.type)||!clean(v.callId,80))fail(400,'Invalid call signal');if(!await one("SELECT 1 FROM members a JOIN members b ON a.cid=b.cid JOIN chats c ON c.id=a.cid WHERE a.uid=? AND b.uid=? AND c.kind='direct'",uid,target)||await blocked(uid,target))fail(403,'Contact unavailable')
 // Only the same participant repeating the exact accepted setup request may recover its acknowledgement.
 if((v.type==='offer'||v.type==='answer')&&typeof v.attempt==='string'&&/^[a-f0-9-]{36}$/.test(v.attempt)){
  const current=await one('SELECT caller,callee,state,created FROM calls WHERE id=?',v.callId)
@@ -1186,6 +1196,15 @@ if(v.type==='offer'){
 if(!['voice','video'].includes(v.kind)||!/^[-a-zA-Z0-9_]{8,80}$/.test(v.callId))fail(400,'Invalid call');const added=await run('INSERT OR IGNORE INTO calls VALUES(?,?,?,?,?,?)',v.callId,uid,target,v.kind,'ringing',now());if(!added.changes)fail(409,'Call already exists')}let call=await one('SELECT * FROM calls WHERE id=?',v.callId);if(!call||!((call.caller===uid&&call.callee===target)||(call.callee===uid&&call.caller===target)))fail(403,'Invalid call');if(v.type==='offer'&&call.caller!==uid)fail(403,'Invalid caller');if(['answer','decline'].includes(v.type)&&call.callee!==uid)fail(403,'Invalid answer');if(['ended','declined','missed'].includes(call.state))fail(409,'Call ended');if(v.type==='answer'){
  const result=await run("UPDATE calls SET state='answered' WHERE id=? AND state='ringing' AND created>?",v.callId,now()-60000)
  if(!result.changes)fail(409,'Call expired or already answered')
+}
+if(v.type.startsWith('restart-')){
+ if(call.state!=='answered')fail(409,'Accept the call first')
+ const offer=v.type==='restart-offer'
+ if((offer?call.caller:call.callee)!==uid)fail(403,'Invalid restart sender')
+ const id=v.type==='restart-request'?v.previous:v.round
+ if(!(v.type==='restart-request'&&id==='')&&(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)))fail(400,'Invalid restart generation')
+ if(v.type!=='restart-request'&&(v.sdp?.type!==(offer?'offer':'answer')||typeof v.sdp.sdp!=='string'||!v.sdp.sdp.startsWith('v=0')))fail(400,'Invalid restart description')
+ await limit('restart:'+uid,12)
 }
 if(v.type==='fallback'&&call.state!=='answered')fail(409,'Accept the call first')
 if(v.type==='decline'&&call.state!=='ringing')fail(409,'Already answered')

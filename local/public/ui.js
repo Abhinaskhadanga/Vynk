@@ -12,21 +12,18 @@ function portrait(node,name,photo){
  node.style.backgroundColor=['#d7ede5','#f6d4c2','#e7ddfa','#ffe5aa','#cde4ff'][name.length%5]
  return node
 }
-function viewPhoto(src,name,source){
- const d=openDialog(name),img=el('img'),a=el('a','option','Download photo')
- img.src=a.href=src;img.alt=a.download=name;d.append(img,a);window.Glass?.photo(source,img)
-}
 async function collection(view,cid=''){
  const d=openDialog(view==='media'?'Shared media & files':'Starred messages'),list=el('div')
  d.append(list)
+ $('dialog').addEventListener('close',()=>{list.remove();Timeline.release(true)},{once:true})
  async function load(before=''){
   const rows=await api('collection?'+new URLSearchParams({view,chat:cid,before}))
   if(!rows.length)list.append(el('p','',before?'End of list':'Nothing saved here yet.'))
   for(const m of rows){
    const item=el('div','saved'),src=apiPath('attachment/'+m.id)
    item.append(el('small','',chats.find(c=>c.id===m.cid)?.title+' · '+m.senderName+' · '+date(m.created)))
-   if(m.kind==='image'){const img=el('img');Timeline.bind(img,m,src,false);img.alt=m.name;img.onclick=()=>viewPhoto(img.src,m.name,img);item.append(img)}
-   if(m.body)item.append(el('div','',m.body))
+   if(m.kind==='image')ChatPhotos.item(item,m,src,false)
+   if(m.body)item.append(ChatLinks.render(m.body))
    if(m.name){const a=el('a','',m.name);a.href=src;a.download=m.name;if(m.fileKey)saveLink(a,m);item.append(a)}
    if(!cid)item.append(btn('Open chat',()=>{closeDialog();return openChat(m.cid)}))
    list.append(item)
@@ -87,7 +84,7 @@ function setupUI(){
  }
  micIcon=$('record').innerHTML
  $('chatAvatar').onclick=$('chatTitle').onclick=()=>$('chatMenu').click()
- $('message').addEventListener('paste',action(async e=>{const f=e.clipboardData.files[0];if(f){e.preventDefault();if(confirm('Send '+f.name+' in this chat?'))await sendFile(f)}}))
+ $('message').addEventListener('paste',action(async e=>{const f=e.clipboardData.files[0];if(f){e.preventDefault();if(ChatPhotos.supported(f)||confirm('Send '+f.name+' in this chat?'))await sendFile(f)}}))
 }
 let micIcon=''
 

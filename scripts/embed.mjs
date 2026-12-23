@@ -1,3 +1,4 @@
+import {gzipSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -35,7 +36,7 @@ function webSource(file){
  const text=sourceOf(file)
  if(file==='app.js')return text.replace('if(changed)renderList();','if(changed&&!first)renderList();')
  if(file!=='quick.js')return text
- return text.replace("run({op:'ready'}).catch(()=>{})","setTimeout(()=>{if(tag)run({op:'ready'}).catch(()=>{})},850)")
+ return text
   .replace('readPreview(tag).then(data=>{','const launch=window.vynkPrime||readPreview(tag);delete window.vynkPrime;launch.then(data=>{')
 }
 const releaseVersion=JSON.parse(fs.readFileSync('package.json')).version
@@ -51,6 +52,10 @@ for(const [ext,pattern] of [['js',/<script [^>]*src="\/([^"]+\.js)"[^>]*><\/scri
  const hash=createHash('sha256').update(optimized).digest('hex').slice(0,20)
  const path='shell-'+hash+'.'+ext
  assets['optimized.'+ext]=optimized.toString('base64')
+ if(!process.env.ANDROID_BUNDLE_ONLY){
+  const body=Buffer.concat([optimized,Buffer.from(ext==='js'?'\n;\n':'\n')])
+  assets['optimized.'+ext+'.gz']=gzipSync(body,{level:9}).toString('base64')
+ }
  bundles[path]=['optimized.'+ext]
  let first=true
  web=web.replace(pattern,()=>{

@@ -128,7 +128,11 @@ window.VFast=(()=>{
    if(navigator.userAgent.includes('VynkCache/1'))tag=prompt('ConnectChat.cacheTag','')||''
    if(!tag)return
    document.documentElement.classList.add('v-boot')
-   run({op:'ready'}).catch(()=>{})
+   // Defer optional worker startup on both Android and the web.
+   const initialTag=tag
+   setTimeout(()=>{
+    if(initialTag===tag&&!worker&&!document.hidden&&!call&&!AppLock.locked())run({op:'ready'}).catch(()=>{})
+   },850)
    setTimeout(()=>document.documentElement.classList.remove('v-boot'),750)
    readPreview(tag).then(data=>{
     if(data&&preparing&&!user&&!AppLock.locked()&&!document.hidden&&data.device===localStorage.getItem('cc-device')&&Date.now()<data.until)preview(data)
@@ -163,8 +167,9 @@ window.VFast=(()=>{
   let dirty=false
   if(changed||!summary.length){
    // Invalidate cached rows on new last-message identities or edits, including deletes.
+   const priorByChat=new Map(summary.map(item=>[item.id,item]))
    for(const c of s.chats){
-    const prior=summary.find(r=>r.id===c.id)
+    const prior=priorByChat.get(c.id)
     if(prior&&prior.last!==(c.last?.id||0)+':'+(c.last?.deleted||0)+':'+(c.last?.edited||0)){
      rooms.delete(c.id);revision=''
     }

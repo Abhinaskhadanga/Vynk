@@ -5,7 +5,7 @@ let user=null,chats=[],msgs=[],active=null,tab='chats',filter='all',mode='login'
 const timeFormat=new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit'}),dayFormat=new Intl.DateTimeFormat()
 const time=t=>timeFormat.format(new Date(t)),date=t=>dayFormat.format(new Date(t)),initial=n=>(n||'?').split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()).join(''),chat=()=>chats.find(c=>c.id===active),av=(name,cls='avatar')=>portrait(el('div',cls),name);
 function toast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',3500)}
-async function api(p,b){
+async function api(p,b,transfer){
  if(hosted&&(p==='message'||(p==='action'&&b?.action==='edit'))&&!/^CC[23]:/.test(b?.body))throw Error('Encryption unavailable. Reload Vynk.')
  const options=b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}
  const timeout=p.startsWith('live-location')?10000:p==='signal'?(b.payload?.type==='fallback'?4500:10000):p==='ice'?9000:p.startsWith('state?')?12000:0
@@ -19,10 +19,11 @@ async function api(p,b){
    return data.body
   }
  }
+ if(transfer&&p==='message'&&b.attachment)return ChatPhotos.upload(apiPath(p),options,transfer)
  let r=await fetch(apiPath(p),options);let x=await r.json().catch(()=>{throw Object.assign(Error(r.status===403?'Network or hosting access denied (403). Check your connection and sign in again.':'Unexpected server response. Please retry.'),{status:r.status})});if(!r.ok)throw Object.assign(new Error(x.error||'Request failed'),{status:r.status});if(p==='logout')window.VFast?.logout();return x}
 function action(fn){return async (...a)=>{try{await fn(...a)}catch(e){toast(e.message||'Something went wrong')}}}
 function btn(text,fn,cls='option'){let b=el('button',cls,text);b.type='button';b.onclick=action(fn);if(b.classList.contains('option'))window.Glass?.actionIcon(b,text);return b}
-function openDialog(title){stopStory();let d=$('dialog'),c=$('dialogContent');c.replaceChildren();let top=el('div','dialog-top');top.append(el('h2','',title),btn('×',closeDialog,'icon'));c.append(top);if(!d.open&&!AppLock.locked())d.showModal();window.Glass?.sheet(d,top);return c}
+function openDialog(title){ChatPhotos.reset();stopStory();let d=$('dialog'),c=$('dialogContent');c.replaceChildren();let top=el('div','dialog-top');top.append(el('h2','',title),btn('×',closeDialog,'icon'));c.append(top);if(!d.open&&!AppLock.locked())d.showModal();window.Glass?.sheet(d,top);return c}
 function closeDialog(){stopStory();$('dialog').close()}
 function clearAuthError(){
  $('authError').textContent=''
@@ -129,6 +130,7 @@ $('auth').hidden=true;$('app').hidden=false;portrait($('railAvatar'),user.name,u
  changed=true
 }}else if(active&&cid===active&&!chat()){active=null;Timeline.clear();restoreChatStyle();msgs=[];older=[];$('app').classList.remove('chat-open');renderChat()}if(changed)renderList();}catch(e){if(g!==generation)return;if(e.status===401){window.VFast?.clear();if(user||!$('app').hidden)showAuth()}else if(!user)$('authError').textContent=e.message;else if(g===generation)connectionState(true)}finally{polling=false;if(pending){pending=false;queueMicrotask(sync)}}}
 function enterView(node,dx,dy){
+ if(call||document.hidden)return
  if(window.Glass)return Glass.enter(node,dx,dy)
  if(typeof node.animate!=='function'||matchMedia('(prefers-reduced-motion: reduce)').matches)return
  node.animate([{transform:'translate3d('+dx+'px,'+dy+'px,0)',opacity:.7},{transform:'none',opacity:1}],{duration:165,easing:'cubic-bezier(.18,.78,.26,1)'})
@@ -181,7 +183,7 @@ function chooseAppearance(){
  $('dialog').scrollTop=0
  d.append(el('small','theme-foot','Your choice is saved on this device.'))
 }
-function renderList(){if(!user)return;let list=$('list');list.replaceChildren();if(tab==='settings'){list.append(row(user.name,'@'+user.handle,'',0,profile,false,user.photo),...(hosted?[setting('Message yourself','Save notes, photos and files',openSelfChat),setting('Message notifications','Private alerts and sounds',messageSettings)]:[]),setting('Profile',hosted?'Photo, name and about':'Name and about',profile),...(typeof googleEnabled!=='undefined'&&googleEnabled?[setting('Google sign-in','Link or unlink a Google account',()=>googleOptions())]:[]),...(hosted?[setting('Accounts','Add or switch accounts',accountPanel),setting('AI device check','Test photo editing and smart replies',()=>deviceAICheck()),setting('Transfer chats','Move to another phone or computer',transferPanel),setting('Chat lists','Favorites and custom lists',Organize.manage)]:[]),setting('App Lock','Require unlock each time you open Vynk',()=>AppLock.settings()),setting('Account recovery','PIN, emergency codes and trusted devices',()=>Recovery.settings()),setting('Check saved data','Chats, wallpapers and device settings',checkSavedData),setting('Backup & restore','Move from 3.6 or save an encrypted copy',backupDialog),setting('Appearance','Theme · '+appearance[1],chooseAppearance),setting('Privacy & security','Blocking and security information',privacy),setting('Starred messages','Your saved messages in each chat',()=>collection('stars')),...(hosted?[setting('Invite a friend','Share or replace your personal link',()=>inviteDialog())]:[]),setting('Sign out','Sign out of both accounts on this device',async()=>{await api('logout',{});AppLock.signedOut();showAuth()}));return}if(tab==='updates'){list.append(row('My status',hosted?'Share a video, photo or text':'Share a text update','＋',0,statusDialog,false,user.photo));list.append(el('div','list-label','Recent updates · expire after 24 hours'));if(!statuses.length)list.append(el('div','empty-list','No status updates yet.'));if(hosted)list.append(el('div','status-note','When you view a status, its author can see your name.'))
+function renderList(){if(!user)return;let list=$('list');list.replaceChildren();if(tab==='settings'){list.append(row(user.name,'@'+user.handle,'',0,profile,false,user.photo),...(hosted?[setting('Message yourself','Save notes, photos and files',openSelfChat),setting('Message notifications','Private alerts and sounds',messageSettings)]:[]),setting('Data/Media','Photo quality · '+(ChatPhotos.preferred()==='hd'?'HD':'Standard'),ChatPhotos.settings),setting('Profile',hosted?'Photo, name and about':'Name and about',profile),...(typeof googleEnabled!=='undefined'&&googleEnabled?[setting('Google sign-in','Link or unlink a Google account',()=>googleOptions())]:[]),...(hosted?[setting('Accounts','Add or switch accounts',accountPanel),setting('AI device check','Test photo editing and smart replies',()=>deviceAICheck()),setting('Transfer chats','Move to another phone or computer',transferPanel),setting('Chat lists','Favorites and custom lists',Organize.manage)]:[]),setting('App Lock','Require unlock each time you open Vynk',()=>AppLock.settings()),setting('Account recovery','PIN, emergency codes and trusted devices',()=>Recovery.settings()),setting('Check saved data','Chats, wallpapers and device settings',checkSavedData),setting('Backup & restore','Move from 3.6 or save an encrypted copy',backupDialog),setting('Appearance','Theme · '+appearance[1],chooseAppearance),setting('Privacy & security','Blocking and security information',privacy),setting('Starred messages','Your saved messages in each chat',()=>collection('stars')),...(hosted?[setting('Invite a friend','Share or replace your personal link',()=>inviteDialog())]:[]),setting('Sign out','Sign out of both accounts on this device',async()=>{await api('logout',{});AppLock.signedOut();showAuth()}));return}if(tab==='updates'){list.append(row('My status',hosted?'Share a video, photo or text':'Share a text update','＋',0,statusDialog,false,user.photo));list.append(el('div','list-label','Recent updates · expire after 24 hours'));if(!statuses.length)list.append(el('div','empty-list','No status updates yet.'));if(hosted)list.append(el('div','status-note','When you view a status, its author can see your name.'))
 const ordered=[...statuses].sort((a,b)=>a.created-b.created)
 if(hosted&&ordered.length>1)list.append(btn('▶  Play all updates',()=>viewStatus(ordered[0],ordered),'play-all'))
 const byAuthor=new Map()
@@ -270,7 +272,7 @@ if(cached&&cached.fingerprint===fingerprint){
  }
  append(cached);continue
 }
-let mine=m.sender===user.id,b=el('article','bubble'+(mine?' mine':''));if(c.kind!=='direct'&&!mine)b.append(el('div','sender',m.senderName+(badge?' · '+badge:'')));if(m.reply){let x=quoted;b.append(el('div','quote',x?x.senderName+': '+(x.body||x.kind):'Earlier message'))}if(m.onceKind&&!m.deleted)b.append(onceBubble(m,mine));else if(m.kind!=='text'&&!m.deleted){let url=apiPath('attachment/'+m.id);if(m.kind==='image'){let img=el('img');Timeline.bind(img,m,url);img.alt=m.name;if(/^Vynk-sticker-[a-z]+[.]png$/.test(m.name)){img.classList.add('v-sticker');img.alt=m.name==='Vynk-sticker-text.png'?'Text sticker':'Selfie sticker'}img.onclick=()=>viewPhoto(img.src,m.name,img);b.append(img)}else if(m.kind==='audio'||m.kind==='video'){let media=el(m.kind);Timeline.bind(media,m,url);media.controls=true;media.preload='none';b.append(media)}else{let a=el('a','','▤ '+m.name);a.href=url;a.download=m.name;if(m.fileKey)saveLink(a,m);b.append(a)}}if(!m.onceKind&&m.kind==='audio'&&!m.deleted)voiceControls(b,b.querySelector('audio'),m);quickReact(b,m);if(hosted&&m.poll&&!m.deleted&&!m.local)Organize.poll(b,m);else if(m.body&&!(hosted&&c.kind==='group'&&typeof eventCard==='function'&&eventCard(b,m))&&!(typeof VynkLocation!=='undefined'&&VynkLocation.card(b,m)))b.append(el('div','body',m.body));if(m.reactions.length){let r=el('div');for(let v of m.reactions)r.append(el('span','reaction',v.emoji));b.append(r)}let meta=el('div','meta');if(m.encrypted)meta.append(lockMark());if(m.local||m.recovered)meta.append(el('span','restored-mark','Restored'));if(m.starred)meta.append(el('span','','★'));if(m.edited)meta.append(el('span','','edited'));meta.append(el('span','',time(m.created)));if(mine&&!m.local){b.receipt=el('span',m.read?'read':'',m.read?'✓✓':'✓');b.wasRead=m.read;meta.append(b.receipt)}if(!m.onceKind||mine&&!m.deleted){const options=btn('⋮',()=>messageMenu(m),'msgmenu');options.setAttribute('aria-label','Message options');meta.append(options)};b.append(meta);if(hosted&&Timeline.unavailable(m)&&!m.onceKind)b.append(btn('Sync older chats',linkedDevices,'sync-history'))
+let mine=m.sender===user.id,b=el('article','bubble'+(mine?' mine':''));if(c.kind!=='direct'&&!mine)b.append(el('div','sender',m.senderName+(badge?' · '+badge:'')));if(m.reply){let x=quoted;b.append(el('div','quote',x?x.senderName+': '+(x.body||x.kind):'Earlier message'))}if(m.onceKind&&!m.deleted)b.append(onceBubble(m,mine));else if(m.kind!=='text'&&!m.deleted){let url=apiPath('attachment/'+m.id);if(m.kind==='image'){ChatPhotos.item(b,m,url)}else if(m.kind==='audio'||m.kind==='video'){let media=el(m.kind);Timeline.bind(media,m,url);media.controls=true;media.preload='none';b.append(media)}else{let a=el('a','','▤ '+m.name);a.href=url;a.download=m.name;if(m.fileKey)saveLink(a,m);b.append(a)}}if(!m.onceKind&&m.kind==='audio'&&!m.deleted)voiceControls(b,b.querySelector('audio'),m);quickReact(b,m);if(hosted&&m.poll&&!m.deleted&&!m.local)Organize.poll(b,m);else if(m.body&&!(hosted&&c.kind==='group'&&typeof eventCard==='function'&&eventCard(b,m))&&!(typeof VynkLocation!=='undefined'&&VynkLocation.card(b,m)))b.append(ChatLinks.render(m.body));if(m.reactions.length){let r=el('div');for(let v of m.reactions)r.append(el('span','reaction',v.emoji));b.append(r)}let meta=el('div','meta');if(m.encrypted)meta.append(lockMark());if(m.local||m.recovered)meta.append(el('span','restored-mark','Restored'));if(m.starred)meta.append(el('span','','★'));if(m.edited)meta.append(el('span','','edited'));meta.append(el('span','',time(m.created)));if(mine&&!m.local){b.receipt=el('span',m.read?'read':'',m.read?'✓✓':'✓');b.wasRead=m.read;meta.append(b.receipt)}if(!m.onceKind||mine&&!m.deleted){const options=btn('⋮',()=>messageMenu(m),'msgmenu');options.setAttribute('aria-label','Message options');meta.append(options)};b.append(meta);if(hosted&&Timeline.unavailable(m)&&!m.onceKind)b.append(btn('Sync older chats',linkedDevices,'sync-history'))
 if(!m.local)b.dataset.messageId=m.id;b.rowKey=m.id;b.fingerprint=fingerprint;append(b)}
 // Keep unchanged players mounted, including when history is prepended.
 const keep=new Set(next)
@@ -345,6 +347,7 @@ async function sendOnce(file,cid){
  if(!file||active!==cid)return
  const mime=file.type.split(';')[0].toLowerCase(),kind=mime.split('/')[0]
  if(!/^(image\/(jpeg|png|webp|gif)|audio\/(ogg|webm|mpeg|mp4|wav)|video\/(mp4|webm))$/.test(mime))throw Error('Choose a supported photo, MP4, WebM or audio file.')
+ if(kind==='image'&&file.size)return ChatPhotos.preview(file,composeState(),true)
  if(!file.size||file.size>10485760)throw Error('Choose a file up to 10 MB.')
  const d=openDialog('Send once to '+chat().title+'?')
  d.append(el('p','',file.name),el('p','','Each recipient can open it once within 14 days or until the chat timer expires. They can still capture it with another device.'))
@@ -371,7 +374,7 @@ function onceMenu(){
 }
 function onceBubble(m,mine){
  const label={audio:'Voice message',image:'Photo',video:'Video'}[m.onceKind]
- const b=btn((mine?label+' · Sent once':m.opened?'Opened · '+label:!m.fileKey?'Unavailable on this device':label+' · Open once'),()=>openOnce(m),'once-chip')
+ const b=btn((m.kind==='image'&&ChatPhotos.description(m)?ChatPhotos.description(m)+' · ':'')+(mine?label+' · Sent once':m.opened?'Opened · '+label:!m.fileKey?'Unavailable on this device':label+' · Open once'),()=>openOnce(m),'once-chip')
  b.prepend(el('span','once-number','1'))
  b.disabled=!!(mine||m.opened||!m.fileKey||m.kind!==m.onceKind)
  return b
@@ -936,7 +939,7 @@ $('attach').onclick=()=>{pickedFor=composeState();$('file').click()}
 $('file').onchange=action(async()=>{
  const file=$('file').files[0],snapshot=pickedFor||composeState()
  $('file').value='';pickedFor=null
- if(snapshot.cid!==active||snapshot.gen!==generation)return
+ if(snapshot.cid!==active||snapshot.gen!==generation||AppLock.locked())return
  await sendFile(file,snapshot)
 })
 function readFileData(file){
@@ -951,6 +954,7 @@ async function sendFile(file,snapshot=composeState()){
  if(!file||!snapshot.cid)return
  if(navigator.onLine===false)throw Error('Reconnect to send an attachment.')
  if(!file.size)throw Error('This file is empty.')
+ if(ChatPhotos.supported(file))return ChatPhotos.preview(file,snapshot)
  if(file.size>10485760)throw Error('Maximum file size is 10 MB')
  const {cid,gen,text,quote}=snapshot
  const data=await readFileData(file)
@@ -1076,7 +1080,7 @@ async function sendSignal(c,p){await api('signal',{target:c.other,payload:{...p,
 async function peer(c){if(!navigator.mediaDevices||!window.RTCPeerConnection)throw Error('Calls need HTTPS or localhost and a supported browser');let stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.kind==='video'});if(call!==c){stream.getTracks().forEach(t=>t.stop());throw Error('Call ended')}c.stream=stream;let pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});c.pc=pc;stream.getTracks().forEach(t=>pc.addTrack(t,stream));$('localVideo').srcObject=stream;pc.ontrack=e=>{$('remoteVideo').srcObject=e.streams[0];$('remoteVideo').play().catch(()=>{});$('callText').textContent='Connected'};pc.onicecandidate=e=>{if(e.candidate){if(!c.sent)c.outIce.push(e.candidate.toJSON());else sendSignal(c,{type:'ice',candidate:e.candidate.toJSON()}).catch(()=>{})}};pc.onconnectionstatechange=()=>{if(pc.connectionState==='connected')$('callText').textContent='Connected';if(pc.connectionState==='failed'&&call===c){endLocal();sendSignal(c,{type:'hangup'}).catch(()=>{});toast('Connection failed. Try another network.')}};return pc}
 async function applyCallIce(c,candidate){
  if(call!==c||c.relay||c.ending)return
- if(!c.pc?.remoteDescription){
+ if(!c.pc?.remoteDescription||c.waitingForRestart){
   if(c.inIce.length<256)c.inIce.push(candidate)
   return
  }
@@ -1091,7 +1095,7 @@ async function flush(c){
   if(call!==c||c.relay)return
   sendSignal(c,{type:'ice',candidate}).catch(()=>{})
  }
- if(c.pc.remoteDescription)for(const candidate of c.inIce.splice(0)){
+ if(c.pc.remoteDescription&&!c.waitingForRestart)for(const candidate of c.inIce.splice(0)){
   if(call!==c||c.relay)return
   await applyCallIce(c,candidate)
  }

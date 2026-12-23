@@ -1,0 +1,21 @@
+.bubble .body a.chat-url,.saved .body a.chat-url{display:inline;color:inherit;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;overflow-wrap:anywhere;word-break:break-word;font-weight:650;cursor:pointer;touch-action:manipulation}
+.chat-url:focus-visible,.chat-photo:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.chat-photo{cursor:zoom-in}
+.chat-photo[data-thumbnail]{width:clamp(96px,40vw,224px);object-fit:contain}
+.photo-badge,.download-state{display:block;font-size:.8rem;padding:.25rem 0;font-weight:650}
+#dialogContent img.send-preview{max-width:100%;height:min(32vh,300px);object-fit:contain;display:block;margin:auto}
+.photo-quality,.zoom-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+#dialogContent .photo-quality button,#dialogContent .zoom-controls button{flex:1;justify-content:center;text-align:center;width:auto;min-width:44px;padding:10px 6px;margin:0;white-space:nowrap;min-height:44px}
+#dialogContent .zoom-controls button:last-child{flex:2}
+#dialogContent .photo-quality button[aria-pressed=true],#dialogContent button.option[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor;font-weight:750}
+#dialogContent .photo-quality button[aria-pressed=true]::before{content:"✓ ";display:inline}
+#dialogContent progress{width:100%;accent-color:#0b9073}
+.transfer-state,.photo-caption{font-size:.9rem;overflow-wrap:anywhere;max-height:12vh;overflow:auto}
+#dialog.photo-full.photo-sheet{background:#101418;color:#f7f8fa;width:100vw;max-width:none;height:100vh;height:100dvh;max-height:none;inset:0;margin:0;border-radius:0;padding:0;overflow:hidden}
+#dialog.photo-full #dialogContent{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;height:100%;max-height:100%;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));overflow:hidden}
+#dialog.photo-full .dialog-top{flex:none;margin:0;overflow-wrap:anywhere}
+#dialog.photo-full .zoom-panel{flex:1;min-height:0;overflow:auto;background:#101418;overscroll-behavior:contain;touch-action:pan-x pan-y}
+#dialog.photo-full .zoom-panel img{display:block;max-width:none;max-height:none;border-radius:0;object-fit:contain;margin:0;padding:0}
+
+#dialog.photo-full.photo-sheet .zoom-controls button,#dialog.photo-full.photo-sheet button.option{background:#293541;color:white;border:1px solid #627584}
+.link-error{display:block;padding:8px;font-weight:600}

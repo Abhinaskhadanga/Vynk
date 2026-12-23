@@ -48,7 +48,7 @@ function webSource(file){
  const text=sourceOf(file)
  if(file==='app.js')return text.replace('if(changed)renderList();','if(changed&&!first)renderList();')
  if(file!=='quick.js')return text
- return text.replace("run({op:'ready'}).catch(()=>{})","setTimeout(()=>{if(tag)run({op:'ready'}).catch(()=>{})},850)")
+ return text
   .replace('readPreview(tag).then(data=>{','const launch=window.vynkPrime||readPreview(tag);delete window.vynkPrime;launch.then(data=>{')
 }
 change('about.html',s=>s.replace('__APK_BUTTON__',apkButton).replace('__APK_LABEL__',apkLabel))

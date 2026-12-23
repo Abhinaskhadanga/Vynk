@@ -52,7 +52,7 @@ function selfieStudio(quick=false){
  const ctx=canvas.getContext('2d')
  function draw(){
   if(!source)return
-  const type=frame.value,n=type==='photo'?1024:512
+  const type=frame.value,n=type==='photo'?Math.max(1024,Math.min(source.width,1536)):512
   canvas.width=canvas.height=n
   ctx.save()
   ctx.scale(n/512,n/512)
@@ -86,7 +86,7 @@ function selfieStudio(quick=false){
    ctx.strokeText(text,256,426,434);ctx.fillText(text,256,426,434)
   }
   ctx.restore()
-  send.textContent=type==='photo'?'Send photo':'Send sticker'
+  send.textContent=type==='photo'?'Review photo':'Send sticker'
  }
  // A nearest-prototype classifier trained from the user's taps, entirely on device.
  const ai=el('div','geo-panel'),style=el('select'),guide=el('small'),tool=el('div','studio-row')
@@ -284,7 +284,7 @@ function selfieStudio(quick=false){
  const take=btn('Open camera',camera,'primary')
  const flip=btn('Switch camera',()=>{front=!front;return camera()})
  const capture=btn('Capture',()=>freeze(video,video.videoWidth,video.videoHeight,video.dataset.mirror==='true'),'primary')
- const instant=btn('Capture & send',()=>{
+ const instant=btn('Capture & review',()=>{
   if(!valid()||!stream||sending||document.hidden)return
   frame.value='photo'
   freeze(video,video.videoWidth,video.videoHeight,video.dataset.mirror==='true')
@@ -318,9 +318,14 @@ function selfieStudio(quick=false){
   try{
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,photo?'image/jpeg':'image/png',.92))
    if(!blob)throw Error('Could not prepare image.')
+   if(!valid()||document.hidden)return
+   if(photo){
+    release()
+    return ChatPhotos.preview(new File([blob],'Vynk-photo.jpg',{type:blob.type}),{cid,gen,text:'',quote:null})
+   }
    const data=await readFileData(blob)
    if(!valid()||document.hidden)return
-   await api('message',{cid,attachment:{name:photo?'Vynk-photo.jpg':'Vynk-sticker-'+type+'.png',mime:blob.type,data}})
+   await api('message',{cid,attachment:{name:'Vynk-sticker-'+type+'.png',mime:blob.type,data}})
    if(valid()){release();closeDialog()}
    if(gen===generation)await sync()
   }catch(e){status.textContent=e.message}

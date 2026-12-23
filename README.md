@@ -1,6 +1,6 @@
-# Vynk Cloud 5.20.4
+# Vynk Cloud 5.20.5
 
-[Cloud source and deployment guide](cloud/README.md) · [Android Cloud release](https://github.com/Abhinaskhadanga/Vynk/releases/tag/cloud-5.20.4)
+[Cloud source and deployment guide](cloud/README.md) · [Android Cloud release](https://github.com/Abhinaskhadanga/Vynk/releases/tag/cloud-5.20.5)
 
 The Cloud app uses its own Android package. The original project follows below.
 

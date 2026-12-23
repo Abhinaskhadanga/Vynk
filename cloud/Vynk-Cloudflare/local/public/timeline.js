@@ -56,7 +56,7 @@ const Timeline=(()=>{
   }
   return {revision:crypto.randomUUID(),key,files,messages:await encrypt(key,enc.encode(JSON.stringify(metadata)))}
  }
- const waiting=new Map()
+ const waiting=new Map(),loading=new Map()
  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){
    if(!entry.isIntersecting)continue
@@ -67,6 +67,10 @@ const Timeline=(()=>{
   }
  },{root:document.getElementById('messages'),rootMargin:'700px 0px'}):null
  function release(detachedOnly=false){
+  for(const [node,controller] of loading){
+   if(detachedOnly&&node.isConnected||node.closest('.voice-dock'))continue
+   controller.abort();loading.delete(node)
+  }
   for(const node of waiting.keys()){
    if(detachedOnly&&node.isConnected)continue
    observer.unobserve(node)
@@ -146,12 +150,24 @@ const Timeline=(()=>{
  function loadMedia(node,m,url){
   if(m.local||(m.recovered&&m.fallback)){queueMicrotask(()=>showMedia(node,m));return}
   if(m.fileKey){
-   const g=generation
-   sealedBlob(m).then(blob=>{
-    if(g!==generation||!node.isConnected)return
+   const g=generation,controller=new AbortController()
+   loading.set(node,controller)
+   const valid=()=>g===generation&&node.isConnected&&!controller.signal.aborted
+   const label=node.alt||'Photo'
+   const progress=node.tagName==='IMG'?n=>{node.alt=n===100?label:'Downloading '+n+'%'}:undefined
+   sealedBlob(m,progress,controller.signal).then(blob=>{
+    if(!valid())return
     node.drawWave?.(blob)
     const src=URL.createObjectURL(blob);urls.set(node,src);node.src=src
-   }).catch(()=>{if(node.isConnected){if(m.fallback)showMedia(node,m);else node.replaceWith(el('span','','Attachment unavailable'))}})
+   }).catch(()=>{
+    if(!valid())return
+    if(m.fallback){showMedia(node,m);return}
+    const retry=btn('Retry download',()=>{
+     if(g!==generation||AppLock.locked())return
+     retry.replaceWith(node);loadMedia(node,m,url)
+    })
+    node.replaceWith(retry)
+   }).finally(()=>{if(loading.get(node)===controller)loading.delete(node)})
    return
   }
   if(m.fallback)node.addEventListener('error',()=>showMedia(node,m),{once:true})

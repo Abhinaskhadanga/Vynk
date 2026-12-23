@@ -246,7 +246,7 @@ document.querySelector('.side-foot').append(quickAlert)
 const relayScreen=el('img','relay-frame')
 relayScreen.alt='Incoming video';relayScreen.hidden=true
 $('remoteVideo').after(relayScreen)
-const unmute=btn('Play audio',async()=>{await $('remoteVideo').play();unmute.hidden=true})
+const unmute=btn('Play audio',()=>audioRetry(call))
 unmute.hidden=true;$('callButtons').prepend(unmute)
 const statusLine=el('div','call-detail')
 $('callText').after(statusLine)
@@ -272,6 +272,7 @@ function callIssue(c,stage,error){
 }
 function audioRetry(c){
  if(!c||call!==c||c.ending||c.held)return
+ callSound.muted=false;callSound.volume=1
  const context=c.relay?c.audio:null
  if(!context&&!callSound.srcObject)return
  unmute.hidden=false
@@ -290,14 +291,22 @@ callSound.onplaying=()=>{if(call&&!call.relay&&!callSound.paused)unmute.hidden=t
 callSound.onpause=()=>{if(call&&callSound.paused&&!call.held&&!call.relay&&callSound.srcObject)unmute.hidden=false}
 function resumeMedia(){
  const c=call
- if(!c||document.hidden||c.held||!c.started)return
+ if(!c||document.hidden||!c.started||c.ending)return
+ if(c.offlineSince&&navigator.onLine){
+  clearTimeout(c.disconnected);c.disconnected=null;c.offlineSince=0
+  checkConnection(c)
+ }
+ if(c.held)return
  if(c.relay?c.audio?.state!=='running':callSound.paused)audioRetry(c)
- if(c.routeStarted)routeCall(c,'status')
+ if(routeBridge&&!c.routeStarted){c.routeStarted=true;routeCall(c,'start')}
+ else if(c.routeStarted)routeCall(c,'status')
  if(!c.relay&&['failed','disconnected'].includes(c.pc.connectionState)&&!c.disconnected)c.pc.onconnectionstatechange?.()
  keepScreen(c)
 }
 document.addEventListener('visibilitychange',resumeMedia)
 window.addEventListener('online',resumeMedia)
+navigator.connection?.addEventListener?.('change',resumeMedia)
+window.addEventListener('pageshow',resumeMedia)
 async function keepScreen(c){
  if(!navigator.wakeLock||document.hidden||c.lockPending||c.screenLock||call!==c)return
  c.lockPending=true
@@ -311,12 +320,20 @@ async function keepScreen(c){
 function routeCall(c,mode){
  if(!routeBridge||!c||call!==c)return
  const state=prompt('ConnectChat.audio',mode)
- if(!state){if(mode!=='end')toast('Output unavailable. Check the connected audio device.');return}
+ if(!state){
+  if(mode==='start')c.routeStarted=false
+  if(mode!=='end'&&mode!=='status')toast('Output unavailable. Check the connected audio device.')
+  return
+ }
  if(mode==='end')return
  speakerButton.hidden=false
+ speakerButton.title=state==='speaker'?'Using speaker':state==='earpiece'?'Using earpiece':'Using system audio device'
  speakerButton.textContent=state==='speaker'?'Use earpiece':'Use speaker'
  speakerButton.setAttribute('aria-pressed',String(state==='speaker'))
- if(mode==='earpiece'||mode==='speaker')setTimeout(()=>{if(call===c)routeCall(c,'status')},500)
+ if(mode==='earpiece'||mode==='speaker'){
+  clearTimeout(c.routeCheck)
+  c.routeCheck=setTimeout(()=>{if(call===c)routeCall(c,'status')},500)
+ }
 }
 const speakerButton=btn('Use speaker',()=>routeCall(call,speakerButton.getAttribute('aria-pressed')==='true'?'earpiece':'speaker'),'audio-route')
 const holdButton=btn('Hold',()=>{
@@ -343,13 +360,15 @@ const flipButton=btn('Flip camera',async()=>{
  let next
  c.switching=true;flipButton.disabled=shareButton.disabled=true
  try{
-  const replacement=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{exact:facing},frameRate:{ideal:30}}})
+  const replacement=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{exact:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:navigator.connection?.saveData?30:60,max:60}}})
   next=replacement.getVideoTracks()[0]
   if(call!==c||!next)return
   next.enabled=old.enabled
   if(!c.relay)await c.screenSender.replaceTrack(next)
   if(call!==c)return
+  c.cameraFPS=next.getSettings?.().frameRate||30
   c.stream.removeTrack(old);c.stream.addTrack(next);old.stop();c.facing=facing;next=null
+  if(!c.relay)await applyCameraPlan(c,c.videoLevel||0)
   if(c.senderMovie){c.senderMovie.stop();c.senderMovie=startMovie(c)}
  }catch(e){callIssue(c,'flip',e);if(call===c)toast('Cannot switch cameras. Check camera access or use another device.')}
  finally{next?.stop();c.switching=false;if(call===c){flipButton.disabled=false;displayControls(c)}}
@@ -531,8 +550,8 @@ function watchRemote(c){
 
 let serverOffset=0
 const originalAPI=api
-api=async function(path,body){
- const result=await originalAPI(path,body)
+api=async function(path,body,transfer){
+ const result=await originalAPI(path,body,transfer)
  if(path.startsWith('state?')){
   serverOffset=(result.serverTime||Date.now())-Date.now()
   if(location.search.includes('calls=1')){
@@ -890,7 +909,7 @@ async function compatibility(c,announce=true){
  if(call!==c||c.relay)return
  if(!c.mediaKey){if(c.pc?.connectionState==='failed')stopFailed(c);return}
  stopDisplay(c);c.remoteScreen=false
- c.relay=true;clearInterval(c.bandwidth);clearInterval(c.duration)
+ clearRestart(c);c.relay=true;clearInterval(c.bandwidth);clearInterval(c.duration)
   c.playAttempt++;callSound.pause();callSound.srcObject=null
  // Fall back to a lighter camera workload only after transport pressure is sustained.
  c.mediaPressure=0
@@ -1036,6 +1055,7 @@ function connected(c){
  if(call!==c)return
  clearTimeout(c.retry701);clearTimeout(c.connectTimer);clearTimeout(c.disconnected)
  c.started=c.started||Date.now();displayControls(c);keepScreen(c)
+ if(c.kind==='video'&&!c.relay&&c.videoLevel==null)applyCameraPlan(c,navigator.connection?.saveData?1:0)
  const update=()=>{if(c.relay)relayTiming(c);const s=Math.floor((Date.now()-c.started)/1000);$('callText').textContent=(c.held?'On hold · ':'Connected · ')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
  update();clearInterval(c.duration);c.duration=setInterval(update,1000)
 }
@@ -1043,6 +1063,94 @@ function stopFailed(c){
  if(call!==c)return
  endLocal();sendSignal(c,{type:'hangup'}).catch(()=>{});toast('Call disconnected. Check your network and retry.')
 }
+// Only the original caller creates a restart offer. Keep the established
+// peer, senders, audio sink and call ID, and allow one bounded recovery.
+function clearRestart(c){
+ clearTimeout(c.restartTimer);c.restartTimer=null
+ c.recovering=false;c.waitingForRestart=false
+}
+function rtcActive(c){return call===c&&!!c.pc&&!c.ending&&!c.relay&&c.pc.signalingState!=='closed'}
+function recoveryFailed(c,error){
+ if(!rtcActive(c))return
+ callIssue(c,'ice-restart',error)
+ clearRestart(c)
+ if(c.mediaKey)compatibility(c)
+ else stopFailed(c)
+}
+function recoveryDeadline(c){
+ c.recovering=true
+ clearTimeout(c.restartTimer)
+ c.restartTimer=setTimeout(()=>{
+  if(!rtcActive(c))return
+  if(c.pc.connectionState==='connected'&&c.pc.signalingState==='stable'){clearRestart(c);connected(c)}
+  else recoveryFailed(c,Error('restart timeout'))
+ },11000)
+}
+async function restartCall(c){
+ if(!rtcActive(c)||c.recovering||!c.started||!c.restartCapable)return
+ recoveryDeadline(c)
+ try{
+  if(c.offer){
+   // A request identifies the last completed round so a delayed request
+   // cannot create another negotiation after simultaneous network changes.
+   await sendSignal(c,{type:'restart-request',previous:c.round||''})
+   return
+  }
+  const pc=c.pc
+  if(pc.signalingState!=='stable')throw Error('Peer is not stable')
+  const round=crypto.randomUUID()
+  c.sent=false;c.outIce.length=0;c.inIce.length=0
+  c.round=round;c.waitingForRestart=true
+  const offer=await pc.createOffer({iceRestart:true})
+  if(!rtcActive(c))return
+  await pc.setLocalDescription(offer)
+  if(!rtcActive(c))return
+  await sendSignal(c,{type:'restart-offer',round,sdp:pc.localDescription.toJSON()})
+  if(rtcActive(c))await flush(c)
+ }catch(e){recoveryFailed(c,e)}
+}
+async function restartSignal(c,v){
+ if(!rtcActive(c)||!c.restartCapable)return
+ const pc=c.pc
+ try{
+  if(v.type==='restart-request'){
+   if(!c.offer&&v.previous===(c.round||''))await restartCall(c)
+   return
+  }
+  if(v.type==='restart-offer'){
+   if(!c.offer||c.round===v.round||pc.signalingState!=='stable')return
+   recoveryDeadline(c)
+   c.sent=false;c.outIce.length=0;c.inIce.length=0;c.round=v.round
+   await pc.setRemoteDescription(v.sdp)
+   if(!rtcActive(c))return
+   await pc.setLocalDescription(await pc.createAnswer())
+   if(!rtcActive(c))return
+   await sendSignal(c,{type:'restart-answer',round:c.round,sdp:pc.localDescription.toJSON()})
+  }else if(v.type==='restart-answer'){
+   if(c.offer||!c.waitingForRestart||v.round!==c.round||pc.signalingState!=='have-local-offer')return
+   await pc.setRemoteDescription(v.sdp)
+   c.waitingForRestart=false
+  }else return
+  if(!rtcActive(c))return
+  await flush(c)
+  if(pc.connectionState==='connected'&&pc.signalingState==='stable')clearRestart(c)
+ }catch(e){recoveryFailed(c,e)}
+}
+function checkConnection(c){
+ if(!rtcActive(c)||!['disconnected','failed'].includes(c.pc.connectionState))return
+ if(!navigator.onLine){
+  c.offlineSince ||= Date.now()
+  if(Date.now()-c.offlineSince>=15000){stopFailed(c);return}
+  $('callText').textContent='Offline. Waiting for network…'
+  clearTimeout(c.disconnected)
+  c.disconnected=setTimeout(()=>checkConnection(c),1000)
+  return
+ }
+ c.offlineSince=0
+ if(!c.started||!c.restartCapable){recoveryFailed(c,Error('lost transport'));return}
+ if(!c.recovering)restartCall(c)
+}
+
 function monitor(c){
  if(c.relay||call!==c)return
  if(c.mediaKey&&(c.route==='compat'||c.fastFallback||c.remotePrefersRelay))return compatibility(c)
@@ -1063,6 +1171,7 @@ function monitor(c){
  retry()
 }
 function cleanMedia(c){
+ clearRestart(c);clearTimeout(c.routeCheck);c.inIce.length=c.outIce.length=0
  clearInterval(c.bandwidth)
  c.ending=true
  if(c.routeStarted)routeCall(c,'end')
@@ -1092,19 +1201,44 @@ function cleanMedia(c){
 // alongside the browser's own congestion controller, only on an active camera.
 function videoPlan(fps,level){
  const maxBitrate=(fps>36?[4800000,2100000,950000,460000]:[3000000,1500000,750000,380000])[level]
- return {maxBitrate,scaleResolutionDownBy:[1,1.5,2,3][level]}
+ const maxFramerate=Math.max(1,Math.min(Math.floor(fps||30),[60,30,24,15][level]))
+ return {maxBitrate,maxFramerate,scaleResolutionDownBy:[1,1.5,2,3][level]}
 }
 function bandwidthStep(level,good,rate,loss,rtt,reason,ceiling){
- const limited=loss>.05||rtt>.38||reason==='cpu'||reason==='bandwidth'||rate>0&&rate<ceiling*.70
+ // Chrome may report bandwidth when it is complying with our own maxBitrate.
+ // Trust measured capacity first. A repeated hint alone must not compound caps.
+ const hint=reason==='bandwidth'&&!(rate>0)
+ const limited=loss>.05||rtt>.38||reason==='cpu'||(hint&&level===0)||rate>0&&rate<ceiling*.70
  if(limited)return [Math.min(3,level+1),0]
- if(loss>.018||rtt>.24||rate>0&&rate<ceiling*1.3)return [level,0]
+ if(hint||loss>.018||rtt>.24||rate>0&&rate<ceiling*1.3)return [level,0]
  return good>=2?[Math.max(0,level-1),0]:[level,good+1]
+}
+// Older WebViews can reject optional sender hints. Retry with bitrate only.
+async function applyCameraPlan(c,level){
+ if(!rtcActive(c)||c.display||c.switchingPlan||!c.screenSender?.getParameters)return
+ const sender=c.screenSender,track=sender.track,plan=videoPlan(c.cameraFPS,level)
+ c.switchingPlan=true
+ try{
+  for(const simple of [false,true]){
+   if(!rtcActive(c)||c.display||sender.track!==track)return
+   const p=sender.getParameters()
+   if(p.encodings?.length!==1)return
+   if(simple)p.encodings[0].maxBitrate=plan.maxBitrate
+   else{
+    p.degradationPreference='maintain-framerate'
+    Object.assign(p.encodings[0],plan)
+   }
+   try{await sender.setParameters(p);c.videoLevel=level;return}
+   catch(e){if(simple)throw e}
+  }
+ }catch(e){if(!c.planError){c.planError=true;callIssue(c,'video-plan',e)}}
+ finally{c.switchingPlan=false}
 }
 function watchBandwidth(c){
  if(c.bandwidth||c.kind!=='video'||!c.screenSender||!c.pc?.getStats)return
  let busy=false,good=0
  c.bandwidth=setInterval(async()=>{
-  if(busy||call!==c||c.display||c.relay||c.pc.connectionState!=='connected')return
+  if(busy||call!==c||c.display||c.held||c.switching||c.relay||!c.screenSender.track?.enabled||c.pc.connectionState!=='connected')return
   busy=true
   try{
    const stats=await c.pc.getStats()
@@ -1119,14 +1253,9 @@ function watchBandwidth(c){
    const [target,progress]=bandwidthStep(level,good,pair?.availableOutgoingBitrate||0,remote?.fractionLost||0,pair?.currentRoundTripTime||remote?.roundTripTime||0,out.qualityLimitationReason,videoPlan(c.cameraFPS,level).maxBitrate)
    good=progress
    const next=Math.max(navigator.connection?.saveData?1:0,target)
-   if(level===next)return
-   const p=c.screenSender.getParameters()
-   if(p.encodings?.length!==1)return
-   p.degradationPreference='maintain-framerate'
-   Object.assign(p.encodings[0],videoPlan(c.cameraFPS,next))
-   await c.screenSender.setParameters(p)
-   c.videoLevel=next
-  }catch{}finally{busy=false}
+   if(c.videoLevel===next)return
+   await applyCameraPlan(c,next)
+  }catch(e){if(!c.statsError){c.statsError=true;callIssue(c,'video-stats',e)}}finally{busy=false}
  },2500)
 }
 const originalShow=showCall
@@ -1148,7 +1277,6 @@ endLocal=function(){if(call)cleanMedia(call);originalEnd()}
 peer=async function(c){
  if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error('Calling requires a browser with microphone access')
  c.playAttempt=0
- unmute.onclick=()=>audioRetry(c)
  callSound.volume=1;callSound.muted=false
  $('remoteVideo').muted=true
  holdButton.textContent='Hold';holdButton.setAttribute('aria-pressed','false')
@@ -1157,7 +1285,7 @@ peer=async function(c){
  if(call!==c)throw Error('Call ended')
  const localOnly={servers:[]}
  const ice=(c.route==='compat'||c.fastFallback)?localOnly:api('ice',{target:c.other}).catch(error=>({...localOnly,error}))
- const stream=await callCapture(c,{audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1},latency:{ideal:.02}},video:c.kind==='video'?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:navigator.connection?.saveData?30:60},facingMode:'user'}:false})
+ const stream=await callCapture(c,{audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1},latency:{ideal:.02}},video:c.kind==='video'?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:navigator.connection?.saveData?30:60,max:60},facingMode:'user'}:false})
  if(call!==c){stream.getTracks().forEach(t=>t.stop());throw Error('Call ended')}
  c.stream=stream
  if(routeBridge){c.routeStarted=true;routeCall(c,'start')}
@@ -1199,23 +1327,19 @@ peer=async function(c){
     transceiver.setCodecPreferences([...codecs].sort((a,b)=>rank(a)-rank(b)))
    }
   }catch{}
-  try{
-   const options=sender.getParameters()
-   if(options.encodings?.length===1){
-    options.degradationPreference='maintain-framerate'
-    const plan=videoPlan(c.cameraFPS,navigator.connection?.saveData?1:0)
-    Object.assign(options.encodings[0],plan)
-    c.videoLevel=navigator.connection?.saveData?1:0
-    await sender.setParameters(options)
-   }
-  }catch{} // Older WebViews retain the browser's adaptive settings.
+  await applyCameraPlan(c,navigator.connection?.saveData?1:0)
+  if(call!==c)throw Error('Call ended')
  }
  pc.ontrack=e=>{
   if(call!==c||c.relay)return
   const remote=c.remoteStream||(c.remoteStream=new MediaStream())
   if(!remote.getTracks().includes(e.track))remote.addTrack(e.track)
   if(e.track.kind==='audio'){
-   callSound.srcObject=new MediaStream([e.track])
+   const previous=callSound.srcObject?.getAudioTracks()[0]
+   if(previous!==e.track){
+    if(previous){previous.onunmute=previous.onended=null;remote.removeTrack(previous)}
+    callSound.srcObject=new MediaStream([e.track])
+   }
    audioRetry(c)
    e.track.onunmute=()=>{if(call===c&&!c.relay&&callSound.paused)audioRetry(c)}
    e.track.onended=()=>{if(call===c&&!c.relay){callIssue(c,'audio-ended');c.mediaKey?compatibility(c):stopFailed(c)}}
@@ -1240,7 +1364,9 @@ peer=async function(c){
  pc.onconnectionstatechange=()=>{
   if(call!==c||c.relay)return
   if(pc.connectionState==='connected'){
-   clearTimeout(c.disconnected);c.disconnected=null
+   clearTimeout(c.disconnected);c.disconnected=null;c.offlineSince=0
+   if(c.recovering&&!c.waitingForRestart&&pc.signalingState==='stable')clearRestart(c)
+   if(callSound.paused&&callSound.srcObject)audioRetry(c)
    if(c.hasRelay)resetRelayRetry()
    statusLine.textContent='WebRTC'
    pc.getStats().then(stats=>{
@@ -1260,7 +1386,7 @@ peer=async function(c){
   if(pc.connectionState==='disconnected'||pc.connectionState==='failed'){
    callIssue(c,'connection');clearInterval(c.duration);$('callText').textContent='Reconnecting…'
    clearTimeout(c.disconnected)
-   c.disconnected=setTimeout(()=>{if(call!==c||c.relay||pc.connectionState==='connected')return;c.mediaKey?compatibility(c):stopFailed(c)},pc.connectionState==='failed'?1000:5000)
+   c.disconnected=setTimeout(()=>checkConnection(c),pc.connectionState==='failed'?700:2200)
   }
  }
  return pc
@@ -1282,6 +1408,7 @@ sendSignal=async function(c,p){
   }
  }
  if(p.type==='ice'){
+  if(c.round)p={...p,round:c.round}
   try{return await basicSend(c,p)}
   catch(e){
    if(call!==c||c.relay)return
@@ -1294,7 +1421,7 @@ sendSignal=async function(c,p){
  }
  if(!['offer','answer'].includes(p.type))return basicSend(c,p)
  const owner=user?.id,epoch=generation
- p={...p,attempt:crypto.randomUUID(),share:c.share,displayV1:true,receiptV1:true,media180:true,fastMedia:true,vp:c.vp,hd:c.hd,motion:true,pairs:true,compat:c.route==='compat'||!!c.fastFallback}
+ p={...p,attempt:crypto.randomUUID(),share:c.share,restartV1:true,displayV1:true,receiptV1:true,media180:true,fastMedia:true,vp:c.vp,hd:c.hd,motion:true,pairs:true,compat:c.route==='compat'||!!c.fastFallback}
  try{await basicSend(c,p)}
  catch(error){
   if(error.status&&error.status<500||call!==c||generation!==epoch||user?.id!==owner)throw error
@@ -1315,7 +1442,7 @@ receiveSignal=async function(s){
   await priorReceive({...s,created:Date.now()})
   if(call?.id===v.callId){
    const c=call
-   c.remoteShare=v.share;c.shortPackets=v.media180===true;c.receipts=v.receiptV1===true;c.fastMedia=v.fastMedia===true;c.remoteDisplay=v.displayV1===true;c.remotePrefersRelay=v.compat;c.pairs=v.pairs===true;c.motion=v.motion===true;c.remoteVp=v.vp===true;c.remoteHD=v.hd===true
+   c.remoteShare=v.share;c.restartCapable=v.restartV1===true;c.shortPackets=v.media180===true;c.receipts=v.receiptV1===true;c.fastMedia=v.fastMedia===true;c.remoteDisplay=v.displayV1===true;c.remotePrefersRelay=v.compat;c.pairs=v.pairs===true;c.motion=v.motion===true;c.remoteVp=v.vp===true;c.remoteHD=v.hd===true
    clearTimeout(c.timer)
    c.timer=setTimeout(()=>{if(call===c&&!c.accepting){endLocal();toast('Missed call')}},Math.max(1000,55000-age))
   }
@@ -1324,11 +1451,12 @@ receiveSignal=async function(s){
  const c=call
  if(c&&v.callId===c.id&&s.sender===c.other){
   if(v.type==='fallback'){if(c.mediaKey&&c.stream)await compatibility(c,false);return}
-  if(v.type==='ice'&&c.relay)return
+  if(v.type?.startsWith('restart-'))return restartSignal(c,v)
+  if(v.type==='ice'&&(c.relay||(v.round||'')!==(c.round||'')))return
   if(v.type==='answer'&&c.pc&&!c.offer){
    if(c.answered||c.relay)return
    c.answered=true;clearTimeout(c.timer)
-   c.shortPackets=v.media180===true;c.receipts=v.receiptV1===true;c.fastMedia=v.fastMedia===true;c.remoteDisplay=v.displayV1===true;c.remotePrefersRelay=v.compat;c.pairs=v.pairs===true;c.motion=v.motion===true;c.remoteVp=v.vp===true;c.remoteHD=v.hd===true
+   c.restartCapable=v.restartV1===true;c.shortPackets=v.media180===true;c.receipts=v.receiptV1===true;c.fastMedia=v.fastMedia===true;c.remoteDisplay=v.displayV1===true;c.remotePrefersRelay=v.compat;c.pairs=v.pairs===true;c.motion=v.motion===true;c.remoteVp=v.vp===true;c.remoteHD=v.hd===true
    $('callText').textContent='Connecting…'
    await bindMediaKey(c,v.share)
    if(call!==c)return

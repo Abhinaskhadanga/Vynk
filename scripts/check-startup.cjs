@@ -7,7 +7,7 @@ const {pathToFileURL}=require('node:url')
   const {default:app}=await import(pathToFileURL(file))
   const server=http.createServer(async(req,res)=>{
    if(req.url.startsWith('/api/')){res.writeHead(401,{'Content-Type':'application/json'});res.end('{"error":"Sign in required"}');return}
-   const r=await app.fetch(new Request('http://localhost'+req.url),{})
+   const r=await app.fetch(new Request('http://localhost'+req.url,{headers:req.headers}),{})
    res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()))
   })
   await new Promise(ok=>server.listen(0,'127.0.0.1',ok))

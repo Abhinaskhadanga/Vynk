@@ -73,6 +73,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright')
      canvas.width=canvas.height=16
      const style={wall:'Photo',photo:canvas.toDataURL('image/jpeg'),dim:25,received:'#a3c9f2'}
      await individualStyle(user.id,active,style)
+     await restoreChatStyle() // Use the same persistence and repaint sequence as the Settings action.
      return style
     })
     await b.fill('#message','Vynk history check')

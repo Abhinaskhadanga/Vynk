@@ -384,7 +384,9 @@ public class MainActivity extends Activity {
   }
   if(Build.VERSION.SDK_INT>=31){
    android.media.AudioDeviceInfo current=m.getCommunicationDevice();
-   return current!=null&&current.getType()==android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER?"speaker":"other";
+   if(current==null)return "other";
+   if(current.getType()==android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)return "earpiece";
+   return current.getType()==android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER?"speaker":"other";
   }
   return m.isSpeakerphoneOn()?"speaker":"other";
  }
@@ -541,7 +543,7 @@ public class MainActivity extends Activity {
   });
   WebSettings s=browser.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setGeolocationEnabled(true);
   s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-  s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" ConnectChatAndroid/5.20.0 VynkCalendar/1 ConnectChatLock/1 ConnectChatAlerts/1 ConnectChatHandoff/1 VynkLive/1 VynkReadGate/1 VynkScreen/1 VynkRoute/1 VynkCache/1");
+  s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" ConnectChatAndroid/5.20.0 VynkCalendar/1 ConnectChatLock/1 ConnectChatAlerts/1 ConnectChatHandoff/1 VynkLive/1 VynkReadGate/1 VynkScreen/1 VynkRoute/1 VynkLinks/1 VynkCache/1");
   // Enable only the signed app's credential scope. Never act as a browser.
   boolean passkeys=false;
   try{
@@ -626,6 +628,20 @@ public class MainActivity extends Activity {
    @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){
     if(message==null||!message.startsWith("ConnectChat."))return false;
     if(!samePage()||url==null||!trusted(Uri.parse(url))){result.cancel();return true;}
+    if("ConnectChat.link".equals(message)){
+     if(view!=browser||!visible||lock.locked()||!ChatLink.allowed(value)){
+      result.cancel();return true;
+     }
+     try{
+      Intent open=new Intent(Intent.ACTION_VIEW,Uri.parse(value));
+      open.addCategory(Intent.CATEGORY_BROWSABLE);
+      startActivity(open);
+      result.confirm("ok");
+     }catch(ActivityNotFoundException|SecurityException|IllegalArgumentException e){
+      result.cancel();
+     }
+     return true;
+    }
     if("ConnectChat.audio".equals(message)){
      if(view!=browser){result.cancel();return true;}
      try{

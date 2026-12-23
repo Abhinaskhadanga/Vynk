@@ -81,6 +81,36 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
  await b.evaluate(()=>answerTest())
  await media(true);await a.waitForFunction(()=>call.displayChannel?.readyState==='open')
  console.log('PASS permission denial, constraint retry, second call and bilateral video decoding')
+ const oldIce=await a.evaluate(()=>call.pc.localDescription.sdp.match(/a=ice-ufrag:([^\r\n]+)/)[1])
+ await b.evaluate(async()=>{
+  if(!call.restartCapable)throw Error('no restart negotiation')
+  const pc=call.pc
+  Object.defineProperty(pc,'connectionState',{value:'disconnected',configurable:true})
+  Object.defineProperty(navigator,'onLine',{value:false,configurable:true})
+  pc.onconnectionstatechange();checkConnection(call)
+  if(call.recovering||!call.offlineSince)throw Error('Negotiation while offline')
+  delete navigator.onLine;window.dispatchEvent(new Event('online'))
+  delete pc.connectionState
+  if(!call.recovering)throw Error('No restart after network return')
+ })
+ await a.waitForFunction(old=>call?.round&&!call.waitingForRestart&&call.pc.signalingState==='stable'&&!call.pc.localDescription.sdp.includes('a=ice-ufrag:'+old),oldIce,{timeout:15000})
+ await b.waitForFunction(()=>call?.round&&call.pc.signalingState==='stable'&&!call.relay)
+ assert.equal(await b.evaluate(()=>call.round),await a.evaluate(()=>call.round))
+ await a.evaluate(async()=>{
+  const before=call.pc.remoteDescription.sdp
+  await receiveSignal({sender:call.other,payload:{callId:call.id,type:'restart-answer',round:call.round,sdp:{type:'answer',sdp:'invalid'}}})
+  if(call.pc.remoteDescription.sdp!==before)throw Error('duplicate applied')
+  const sender=call.screenSender
+  if(!sender.getParameters().encodings[0].maxFramerate)throw Error('Missing frame rate cap')
+ })
+ const beforePackets=await Promise.all([a,b].map(p=>p.evaluate(()=>measure())))
+ await Promise.all([a,b].map((p,i)=>p.waitForFunction(async old=>{
+  const now=await measure()
+  return now.path==='direct'&&now.video>old.video&&now.audio>old.audio
+ },beforePackets[i],{timeout:10000})))
+ await media(true)
+ console.log('PASS ICE restart and fresh credentials, duplicate reply ignored, capped video with audio')
+
  await a.evaluate(async()=>{
   const sender=call.screenSender,old=sender.track
   navigator.mediaDevices.getDisplayMedia=async()=>document.createElement('canvas').captureStream(10)
@@ -106,6 +136,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
  await b.evaluate(()=>answerTest())
  await a.waitForFunction(()=>call?.started&&call.mediaKey)
  await a.evaluate(()=>{
+  call.restartCapable=false // Simulate a 5.20.4 peer without restart support.
   Object.defineProperty(call.pc,'connectionState',{value:'failed',configurable:true})
   call.pc.onconnectionstatechange()
  })
