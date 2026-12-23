@@ -58,3 +58,12 @@
 #callButtons #shareScreen.sharing{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%204h18v16H3z%20M9%209h6v6H9z%22/%3E%3C/svg%3E")}
 #callButtons #endCall{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M2%2013Q12%204%2022%2013l-2%204-5-2v-3H9v3l-5%202z%22/%3E%3C/svg%3E")}
 #callButtons #acceptCall{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%204l5-1%202%205-2%202q2%204%206%206l2-2%205%202-1%205Q5%2020%203%204Z%22/%3E%3C/svg%3E")}
+#callButtons :is(.audio-route,.flip-camera,.hold-call){min-width:76px;min-height:44px;white-space:normal}
+@media(max-width:460px){#callButtons button{flex:1 1 22%;min-width:66px;white-space:normal}}
+/* Fit the screen to the space left after wrapping the call controls. */
+@media (orientation:portrait),(min-height:501px){
+ #callOverlay.presenting.wide-share .call-card{height:calc(100dvh - env(safe-area-inset-bottom));min-height:0}
+ #callOverlay.presenting.wide-share .call-card .videos{flex:1 1 0;min-height:0;overflow:hidden}
+ #callOverlay.presenting.wide-share .call-card .videos :is(#remoteVideo,.relay-frame){height:100%;width:100%;object-fit:contain}
+ #callOverlay.presenting.wide-share .call-card>:not(.videos){flex-shrink:0}
+}

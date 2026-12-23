@@ -330,9 +330,10 @@ public class MainActivity extends Activity {
   error.setText(message);submit.setEnabled(true);toggle.setEnabled(true);
  }
  private void recover(String detail){
+  releaseCallAudio();
   if(isFinishing()||isDestroyed()||renderFailed)return;
   renderFailed=true;
-  if(waiting!=null)waiting=null;
+  if(waiting!=null){waiting.deny();waiting=null;}
   if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}
   WebView old=browser;browser=null;
   LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);box.setPadding(dp(26),dp(26),dp(26),dp(26));
@@ -346,6 +347,52 @@ public class MainActivity extends Activity {
   if(old!=null)old.destroy();
  }
  private Switch alerts;
+ private android.media.AudioManager callManager;
+ private int savedAudioMode, savedVolumeStream;
+ private boolean savedSpeaker, selectedRoute;
+ private void releaseCallAudio(){
+  android.media.AudioManager m=callManager;
+  if(m==null)return;
+  callManager=null;
+  try{
+   if(selectedRoute){
+    if(Build.VERSION.SDK_INT>=31)m.clearCommunicationDevice();
+    else m.setSpeakerphoneOn(savedSpeaker);
+   }
+  }catch(RuntimeException ignored){}
+  selectedRoute=false;
+  try{if(m.getMode()==android.media.AudioManager.MODE_IN_COMMUNICATION)m.setMode(savedAudioMode);}catch(RuntimeException ignored){}
+  setVolumeControlStream(savedVolumeStream);
+ }
+ private String callRoute(String op){
+  if("end".equals(op)){releaseCallAudio();return "ok";}
+  if(!visible||lock.locked()||checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return null;
+  if("start".equals(op)&&callManager==null){
+   android.media.AudioManager m=getSystemService(android.media.AudioManager.class);
+   if(m==null||m.getMode()==android.media.AudioManager.MODE_IN_CALL)return null;
+   savedAudioMode=m.getMode();savedSpeaker=m.isSpeakerphoneOn();savedVolumeStream=getVolumeControlStream();
+   callManager=m;
+   m.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+   setVolumeControlStream(android.media.AudioManager.STREAM_VOICE_CALL);
+  }
+  android.media.AudioManager m=callManager;
+  if(m==null)return null;
+  boolean loud="speaker".equals(op);
+  if(loud||"earpiece".equals(op)){
+   if(Build.VERSION.SDK_INT>=31){
+    int type=loud?android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
+    android.media.AudioDeviceInfo target=null;
+    for(android.media.AudioDeviceInfo device:m.getAvailableCommunicationDevices())if(device.getType()==type){target=device;break;}
+    if(target==null||!m.setCommunicationDevice(target))return null;
+   }else m.setSpeakerphoneOn(loud);
+   selectedRoute=true;
+  }
+  if(Build.VERSION.SDK_INT>=31){
+   android.media.AudioDeviceInfo current=m.getCommunicationDevice();
+   return current!=null&&current.getType()==android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER?"speaker":"other";
+  }
+  return m.isSpeakerphoneOn()?"speaker":"other";
+ }
  private PermissionRequest waiting;
  private ValueCallback<Uri[]> chooser;
  private boolean updating;
@@ -500,7 +547,7 @@ public class MainActivity extends Activity {
   });
   WebSettings s=browser.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setGeolocationEnabled(true);
   s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-  s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" ConnectChatAndroid/"+cloudVersion()+" VynkCalendar/1 ConnectChatLock/1 ConnectChatAlerts/1 ConnectChatHandoff/1 VynkLive/1 VynkReadGate/1 VynkScreen/1 VynkCache/1");
+  s.setMediaPlaybackRequiresUserGesture(false);s.setUserAgentString(s.getUserAgentString()+" ConnectChatAndroid/"+cloudVersion()+" VynkCalendar/1 ConnectChatLock/1 ConnectChatAlerts/1 ConnectChatHandoff/1 VynkLive/1 VynkReadGate/1 VynkScreen/1 VynkRoute/1 VynkCache/1");
   CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false);
   browser.setWebViewClient(new WebViewClient(){
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
@@ -576,6 +623,14 @@ public class MainActivity extends Activity {
    @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){
     if(message==null||!message.startsWith("ConnectChat."))return false;
     if(!samePage()||url==null||!trusted(Uri.parse(url))){result.cancel();return true;}
+    if("ConnectChat.audio".equals(message)){
+     if(view!=browser){result.cancel();return true;}
+     try{
+      String state=callRoute(value);
+      if(state==null)result.cancel();else result.confirm(state);
+     }catch(RuntimeException e){releaseCallAudio();result.cancel();}
+     return true;
+    }
     if("ConnectChat.shareTransfer".equals(message)){
      if(view!=browser||!visible||lock.locked()||exportId!=null||transferUri==null||transferId==null||!transferId.equals(value)){result.cancel();return true;}
      try{
@@ -701,7 +756,8 @@ public class MainActivity extends Activity {
      if(checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED)needs.add(p);
     }
     webPermissionReady=false;waiting=r;
-    if(needs.isEmpty())finishWebPermission();else requestPermissions(needs.toArray(new String[0]),21);
+    if(needs.isEmpty())finishWebPermission();else try{requestPermissions(needs.toArray(new String[0]),21);}
+    catch(RuntimeException ex){waiting=null;r.deny();}
    }
    @Override public void onPermissionRequestCanceled(PermissionRequest r){if(r==waiting)waiting=null;}
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
@@ -806,5 +862,5 @@ public class MainActivity extends Activity {
    if(browser.canGoBack())browser.goBack();else moveTaskToBack(true);
   });
  }
- @Override protected void onDestroy(){ScreenService.end(this,ScreenService.grant);lock.stop();abortExport();exportIO.shutdown();if(chooser!=null)chooser.onReceiveValue(null);if(browser!=null)browser.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){releaseCallAudio();ScreenService.end(this,ScreenService.grant);lock.stop();abortExport();exportIO.shutdown();if(chooser!=null)chooser.onReceiveValue(null);if(browser!=null)browser.destroy();super.onDestroy();}
 }

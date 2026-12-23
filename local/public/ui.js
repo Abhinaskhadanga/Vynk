@@ -127,12 +127,22 @@ document.addEventListener('pointerdown',()=>{
  if(window.AudioContext&&!chimeAudio)chimeAudio=new AudioContext()
  if(chimeAudio?.state==='suspended')chimeAudio.resume().catch(()=>{})
 })
+function stopCallTone(c){
+ clearInterval(c.ringer)
+ for(const oscillator of c.tones||[]){
+  oscillator.disconnect()
+  try{oscillator.stop()}catch{}
+ }
+ c.tones?.clear()
+}
 function ring(c){
+ c.tones=new Set()
  const tone=()=>{
   if(!chimeAudio||chimeAudio.state!=='running'||call!==c||!c.incoming)return
   for(const [i,hz] of [660,880].entries()){
    const o=chimeAudio.createOscillator(),g=chimeAudio.createGain(),t=chimeAudio.currentTime+i*.21
    o.frequency.value=hz;g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(.09,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.35)
+   c.tones.add(o);o.onended=()=>{c.tones.delete(o);g.disconnect()}
    o.connect(g);g.connect(chimeAudio.destination);o.start(t);o.stop(t+.36)
   }
  }

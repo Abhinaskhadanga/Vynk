@@ -196,10 +196,31 @@ let authAlt=el('div');authAlt.append(btn('Sign in with phone',()=>otpDialog(fals
 if(!hosted&&location.hash.startsWith('#pair=')){let token=decodeURIComponent(location.hash.slice(6));history.replaceState(null,'',location.pathname);if(confirm('Sign in using the one-time device link?'))action(async()=>{await api('pair/redeem',{token});await sync()})()}
 // Small-group peer-to-peer mesh: participants explicitly join the same room.
 let room=null;async function roomSignal(target,payload){return api('room/signal',{room:room.id,target,payload})}
-async function roomPeer(uid){if(room.peers.has(uid))return room.peers.get(uid);let r=room,pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}),p={pc,ice:[],sent:false,out:[]};r.peers.set(uid,p);r.stream.getTracks().forEach(t=>pc.addTrack(t,r.stream));pc.ontrack=e=>{let v=el('video');v.autoplay=true;v.playsInline=true;v.srcObject=e.streams[0];v.dataset.uid=uid;let old=r.grid.querySelector('[data-uid="'+CSS.escape(uid)+'"]');if(!old)r.grid.append(v)};pc.onicecandidate=e=>{if(e.candidate&&room===r){if(p.sent)roomSignal(uid,{type:'ice',candidate:e.candidate.toJSON()}).catch(()=>{});else p.out.push(e.candidate.toJSON())}};return p}
+async function roomPeer(uid){if(room.peers.has(uid))return room.peers.get(uid);let r=room,pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}),p={pc,ice:[],sent:false,out:[]};r.peers.set(uid,p);r.stream.getTracks().forEach(t=>pc.addTrack(t,r.stream));pc.ontrack=e=>{
+ if(room!==r||r.peers.get(uid)!==p)return
+ if(!p.video){
+  const v=p.video=el('video');v.autoplay=true;v.playsInline=true
+  v.dataset.uid=uid;v.srcObject=new MediaStream();r.grid.append(v)
+ }
+ const v=p.video
+ if(!v.srcObject.getTracks().includes(e.track))v.srcObject.addTrack(e.track)
+ v.play().catch(()=>{if(room===r&&v.paused){v.controls=true;toast('Tap play on the participant to enable sound.')}})
+};pc.onicecandidate=e=>{if(e.candidate&&room===r){if(p.sent)roomSignal(uid,{type:'ice',candidate:e.candidate.toJSON()}).catch(()=>{});else p.out.push(e.candidate.toJSON())}};return p}
 async function roomFlush(uid,p){p.sent=true;for(let candidate of p.out.splice(0))await roomSignal(uid,{type:'ice',candidate});if(p.pc.remoteDescription)for(let candidate of p.ice.splice(0))await p.pc.addIceCandidate(candidate).catch(()=>{})}
-async function joinRoom(c){if(room||call)throw Error('End your current call first');let stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});try{let x=await api('room/join',{cid:c.id});let d=openDialog(c.title+' · group video room'),grid=el('div','room-grid'),v=el('video');v.autoplay=true;v.muted=true;v.playsInline=true;v.srcObject=stream;grid.append(v);room={id:x.room,stream,grid,peers:new Map()};let r=room;d.append(el('p','','Ask group members to join the same room from their chat menu. Maximum six participants.'),grid,btn('Leave room',async()=>{await leaveRoom();closeDialog()},'danger'));$('dialog').addEventListener('close',()=>{if(room===r)leaveRoom()},{once:true});r.timer=setInterval(()=>api('room/pulse',{room:r.id}).catch(()=>leaveRoom()),10000);for(let uid of x.people){let p=await roomPeer(uid);await p.pc.setLocalDescription(await p.pc.createOffer());await roomSignal(uid,{type:'offer',sdp:p.pc.localDescription.toJSON()});await roomFlush(uid,p)}}catch(e){stream.getTracks().forEach(t=>t.stop());await leaveRoom();throw e}}
-async function leaveRoom(){let r=room;if(!r)return;for(let uid of r.peers.keys())await roomSignal(uid,{type:'leave'}).catch(()=>{});room=null;clearInterval(r.timer);r.stream.getTracks().forEach(t=>t.stop());for(let p of r.peers.values())p.pc.close();await api('room/leave',{room:r.id}).catch(()=>{})}
+async function joinRoom(c){if(room||call)throw Error('End your current call first');let stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});try{let x=await api('room/join',{cid:c.id});let d=openDialog(c.title+' · group video room'),grid=el('div','room-grid'),v=el('video');v.autoplay=true;v.muted=true;v.playsInline=true;v.srcObject=stream;grid.append(v);room={id:x.room,stream,grid,peers:new Map()};let r=room;d.append(el('p','','Ask group members to join the same room from their chat menu. Maximum six participants.'),grid,btn('Leave room',async()=>{await leaveRoom();closeDialog()},'danger'));$('dialog').addEventListener('close',()=>{if(room===r)leaveRoom()},{once:true});r.timer=setInterval(()=>api('room/pulse',{room:r.id}).catch(()=>{if(room===r)leaveRoom()}),10000);for(let uid of x.people){let p=await roomPeer(uid);await p.pc.setLocalDescription(await p.pc.createOffer());await roomSignal(uid,{type:'offer',sdp:p.pc.localDescription.toJSON()});await roomFlush(uid,p)}}catch(e){stream.getTracks().forEach(t=>t.stop());await leaveRoom();throw e}}
+async function leaveRoom(){
+ const r=room
+ if(!r)return
+ room=null;clearInterval(r.timer)
+ r.stream.getTracks().forEach(t=>t.stop())
+ for(const p of r.peers.values()){
+  p.pc.ontrack=p.pc.onicecandidate=null;p.pc.close()
+  if(p.video)p.video.srcObject=null
+ }
+ await Promise.allSettled([...r.peers.keys()].map(target=>api('room/signal',{room:r.id,target,payload:{type:'leave'}})))
+ await api('room/leave',{room:r.id}).catch(()=>{})
+}
+window.addEventListener('pagehide',()=>{if(room)leaveRoom()})
 const baseReceive=receiveSignal;receiveSignal=async function(s){let v=s.payload;if(!v.type.startsWith('group-'))return baseReceive(s);if(!room||v.room!==room.id)return;let uid=s.sender;if(v.type==='group-leave'){room.peers.get(uid)?.pc.close();room.peers.delete(uid);room.grid.querySelector('[data-uid="'+CSS.escape(uid)+'"]')?.remove();return}let p=await roomPeer(uid);if(v.type==='group-offer'){await p.pc.setRemoteDescription(v.sdp);await p.pc.setLocalDescription(await p.pc.createAnswer());await roomSignal(uid,{type:'answer',sdp:p.pc.localDescription.toJSON()});await roomFlush(uid,p)}if(v.type==='group-answer'){await p.pc.setRemoteDescription(v.sdp);await roomFlush(uid,p)}if(v.type==='group-ice'){if(p.pc.remoteDescription)await p.pc.addIceCandidate(v.candidate).catch(()=>{});else p.ice.push(v.candidate)}};
 
 const baseShowAuth=showAuth;showAuth=function(){if(room)leaveRoom();ccIdentity=null;ccUid=null;ccKeyPromise=null;baseShowAuth()};

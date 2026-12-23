@@ -80,7 +80,7 @@ $('authForm').onsubmit=async e=>{
   submit.textContent=mode==='signup'?'Create account':'Sign in'
  }
 }
-function showAuth(){window.VFast?.clear();pauseVoice();voicePositions.clear();if(window.VynkLocation)window.VynkLocation.stop();if(typeof clearOpened==='function')clearOpened();setPins([]);Organize.reset();if($('dialog').open)closeDialog();$('list').replaceChildren();$('messages').replaceChildren();Timeline.clear();resetPhotos();if(user)setAuth('login');$('conversation').hidden=true;$('empty').hidden=false;$('messageQuery').value='';drafts.clear();$('message').value='';window.refreshStickers?.();closeDialog();$('messages').replaceChildren();$('list').replaceChildren();generation++;sendingText.clear();pickedFor=null;$('authName').value='';$('authHandle').value='';$('authPassword').value='';user=null;restoreChatStyle();active=null;chats=[];msgs=[];older=[];reply=null;signal=0;signature='';$('app').hidden=true;$('app').classList.remove('chat-open');$('auth').hidden=false;endLocal()}
+function showAuth(){window.VFast?.clear();pauseVoice();voicePositions.clear();if(window.VynkLocation)window.VynkLocation.stop();if(typeof clearOpened==='function')clearOpened();setPins([]);Organize.reset();if($('dialog').open)closeDialog();$('list').replaceChildren();$('messages').replaceChildren();Timeline.clear();resetPhotos();if(user)setAuth('login');$('conversation').hidden=true;$('empty').hidden=false;$('messageQuery').value='';drafts.clear();$('message').value='';window.refreshStickers?.();closeDialog();$('messages').replaceChildren();$('list').replaceChildren();generation++;offlineText.clear();sendingText.clear();pickedFor=null;$('authName').value='';$('authHandle').value='';$('authPassword').value='';user=null;restoreChatStyle();active=null;chats=[];msgs=[];older=[];reply=null;signal=0;signature='';$('app').hidden=true;$('app').classList.remove('chat-open');$('auth').hidden=false;endLocal()}
 // Keep the connection warning in the layout instead of repeatedly covering the composer.
 const connectionBars=['.side-head','.chat-head'].map(selector=>{
  const bar=el('div','connection-bar')
@@ -111,7 +111,13 @@ for(const sig of s.signals){
  signal=Math.max(signal,sig.id)
  callQueue=callQueue.then(()=>{if(g===generation)return receiveSignal(sig)}).catch(e=>{
   if(g!==generation)return
-  if(call?.id===sig.payload.callId){endLocal();toast(e.message)}
+  if(call?.id===sig.payload.callId&&call.other===sig.sender){
+   const failed=call
+   if(typeof callIssue==='function')callIssue(failed,'signaling',e)
+   endLocal()
+   sendSignal(failed,{type:failed.incoming?'decline':'hangup'}).catch(()=>{})
+   toast('Call setup failed. Check your connection and call again.')
+  }
  })
 }
 if(hosted&&typeof confirmCallScreen==='function')callQueue.then(()=>{if(g===generation)confirmCallScreen(s)})
@@ -854,6 +860,25 @@ function finishDraft(snapshot){
  window.refreshStickers?.()
 }
 const sendingText=new Set()
+// One cancelable draft per conversation, in memory only. Never replay a POST
+// whose acknowledgement may have been lost, or send after a session change.
+const offlineText=new Map()
+async function retryOffline(){
+ if(!user||AppLock.locked()||document.hidden||!navigator.onLine)return
+ for(const [cid,snapshot] of offlineText){
+  if(!navigator.onLine||AppLock.locked()||document.hidden)return
+  if(sendingText.has(cid))continue
+  offlineText.delete(cid)
+  const current=active===cid?$('message').value:drafts.get(cid)
+  if(snapshot.gen!==generation||snapshot.owner!==user?.id||current!==snapshot.text||
+     !chats.some(x=>x.id===cid)||snapshot.quote?.id!==(active===cid?reply?.id:undefined)){
+   toast('Queued message changed. Review the draft and send again.');continue
+  }
+  try{await submitText(snapshot)}catch{toast('Delivery unconfirmed. Check the chat before resending.')}
+ }
+}
+window.addEventListener('online',retryOffline)
+document.addEventListener('visibilitychange',retryOffline)
 function updateSend(){
  const busy=sendingText.has(active),button=$('compose').querySelector('.send')
  button.disabled=busy
@@ -864,7 +889,17 @@ $('compose').onsubmit=action(async e=>{
  e.preventDefault()
  const snapshot=composeState(),{cid,gen,text,quote}=snapshot
  if(!cid||!text.trim()||sendingText.has(cid))return
- if(navigator.onLine===false){connectionState(true);toast('Message not sent. Retry when connected.');return}
+ if(!navigator.onLine){
+  connectionState(true)
+  if(offlineText.has(cid)){offlineText.delete(cid);toast('Queued send cancelled. Draft kept.');return}
+  offlineText.set(cid,{...snapshot,owner:user?.id})
+  toast('Queued in this tab. Edit or tap Send again while offline to cancel.');return
+ }
+ offlineText.delete(cid)
+ await submitText(snapshot)
+})
+async function submitText(snapshot){
+ const {cid,gen,text,quote}=snapshot
  sendingText.add(cid);updateSend()
  try{
   await api('message',{cid,body:text,reply:quote?.id})
@@ -878,13 +913,14 @@ $('compose').onsubmit=action(async e=>{
    if(cid===active&&!$('dialog').open&&!AppLock.locked()&&!document.hidden)$('message').focus()
   }
  }
-})
+}
 $('message').oninput=()=>{
+ if(offlineText.delete(active))toast('Queued send cancelled.')
  if(!active)return
  const value=$('message').value
  if(value)drafts.set(active,value);else drafts.delete(active)
  window.refreshStickers?.()
- if(value&&Date.now()-lastTyping>1800){lastTyping=Date.now();api('typing',{cid:active}).catch(()=>{})}
+ if(navigator.onLine&&value&&Date.now()-lastTyping>1800){lastTyping=Date.now();api('typing',{cid:active}).catch(()=>{})}
 }
 $('emoji').onclick=()=>{$('emojiPanel').hidden=!$('emojiPanel').hidden}
 for(const emoji of ['😀','😂','❤️','👍','🙏','🎉','🔥','😍','😢','🤔','👋','✅','💚','😎','🥳','✨']){
@@ -1038,6 +1074,16 @@ async function recordVoice(once){
 function showCall(c,incoming=false){$('callOverlay').hidden=false;$('callName').textContent=c.name;$('callAvatar').textContent=initial(c.name);$('callText').textContent=incoming?'Incoming '+c.kind+' call…':'Connecting…';$('acceptCall').hidden=!incoming;$('toggleMic').hidden=incoming;$('toggleCam').hidden=incoming||c.kind!=='video';$('toggleMic').textContent='Mute';$('toggleCam').textContent='Camera off';$('localVideo').hidden=c.kind!=='video';$('remoteVideo').hidden=c.kind!=='video';$('endCall').textContent=incoming?'Decline':'End call'}
 async function sendSignal(c,p){await api('signal',{target:c.other,payload:{...p,callId:c.id,kind:c.kind}})}
 async function peer(c){if(!navigator.mediaDevices||!window.RTCPeerConnection)throw Error('Calls need HTTPS or localhost and a supported browser');let stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.kind==='video'});if(call!==c){stream.getTracks().forEach(t=>t.stop());throw Error('Call ended')}c.stream=stream;let pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});c.pc=pc;stream.getTracks().forEach(t=>pc.addTrack(t,stream));$('localVideo').srcObject=stream;pc.ontrack=e=>{$('remoteVideo').srcObject=e.streams[0];$('remoteVideo').play().catch(()=>{});$('callText').textContent='Connected'};pc.onicecandidate=e=>{if(e.candidate){if(!c.sent)c.outIce.push(e.candidate.toJSON());else sendSignal(c,{type:'ice',candidate:e.candidate.toJSON()}).catch(()=>{})}};pc.onconnectionstatechange=()=>{if(pc.connectionState==='connected')$('callText').textContent='Connected';if(pc.connectionState==='failed'&&call===c){endLocal();sendSignal(c,{type:'hangup'}).catch(()=>{});toast('Connection failed. Try another network.')}};return pc}
+async function applyCallIce(c,candidate){
+ if(call!==c||c.relay||c.ending)return
+ if(!c.pc?.remoteDescription){
+  if(c.inIce.length<256)c.inIce.push(candidate)
+  return
+ }
+ try{await c.pc.addIceCandidate(candidate)}catch(error){
+  if(call===c&&!c.relay&&typeof callIssue==='function')callIssue(c,'remote-ice',error)
+ }
+}
 async function flush(c){
  c.sent=true
  // Trickle candidates independently. A stalled candidate must not delay other paths.
@@ -1047,16 +1093,16 @@ async function flush(c){
  }
  if(c.pc.remoteDescription)for(const candidate of c.inIce.splice(0)){
   if(call!==c||c.relay)return
-  await c.pc.addIceCandidate(candidate).catch(()=>{})
+  await applyCallIce(c,candidate)
  }
 }
 async function startCall(kind){let other=chat()?.other;if(!other||call||room)throw Error('Select a direct chat and end any current call');let c={id:crypto.randomUUID(),other:other.id,name:other.name,kind,incoming:false,outIce:[],inIce:[],sent:false};call=c;showCall(c);try{let pc=await peer(c);let offer=await pc.createOffer();await pc.setLocalDescription(offer);if(call!==c)return;await sendSignal(c,{type:'offer',sdp:pc.localDescription.toJSON()});if(call!==c){await sendSignal(c,{type:'hangup'}).catch(()=>{});return}if(!c.answered){$('callText').textContent='Ringing…';expireCall(c)}await flush(c)}catch(e){if(call===c){endLocal();throw e}}}
-async function receiveSignal(s){let v=s.payload;if(v.type==='offer'){if(Date.now()-s.created>60000)return;if(call||room){await sendSignal({id:v.callId,other:s.sender,kind:v.kind},{type:'decline'});return}let who=chats.find(c=>c.other?.id===s.sender)?.other;call={id:v.callId,other:s.sender,name:who?.name||'Contact',kind:v.kind==='video'?'video':'voice',incoming:true,offer:v.sdp,outIce:[],inIce:[],sent:false};showCall(call,true);ring(call);expireCall(call);return}let c=call;if(!c||c.id!==v.callId||c.other!==s.sender)return;if(v.type==='ice'){if(c.pc?.remoteDescription)await c.pc.addIceCandidate(v.candidate).catch(()=>{});else c.inIce.push(v.candidate)}if(v.type==='answer'&&c.pc){c.answered=true;clearTimeout(c.timer);clearInterval(c.ringer);await c.pc.setRemoteDescription(v.sdp);await flush(c)}if(v.type==='hangup'||v.type==='decline'){endLocal();toast(v.type==='decline'?'Call declined':'Call ended')}}
+async function receiveSignal(s){let v=s.payload;if(v.type==='offer'){if(Date.now()-s.created>60000)return;if(call||room){await sendSignal({id:v.callId,other:s.sender,kind:v.kind},{type:'decline'});return}let who=chats.find(c=>c.other?.id===s.sender)?.other;call={id:v.callId,other:s.sender,name:who?.name||'Contact',kind:v.kind==='video'?'video':'voice',incoming:true,offer:v.sdp,outIce:[],inIce:[],sent:false};showCall(call,true);ring(call);expireCall(call);return}let c=call;if(!c||c.id!==v.callId||c.other!==s.sender)return;if(v.type==='ice'){await applyCallIce(c,v.candidate)}if(v.type==='answer'&&c.pc){c.answered=true;clearTimeout(c.timer);stopCallTone(c);await c.pc.setRemoteDescription(v.sdp);await flush(c)}if(v.type==='hangup'||v.type==='decline'){endLocal();toast(v.type==='decline'?'Call declined':'Call ended')}}
 function expireCall(c){
  c.timer=setTimeout(()=>{if(call!==c||c.answered)return;endLocal();toast('Call timed out');sendSignal(c,{type:c.incoming?'decline':'hangup'}).catch(()=>{})},45000)
 }
-function endLocal(){let c=call;call=null;if(c){clearTimeout(c.timer);clearInterval(c.ringer);c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop())}$('callOverlay').hidden=true;$('localVideo').srcObject=null;$('remoteVideo').srcObject=null}
-$('voiceCall').onclick=action(()=>startCall('voice'));$('videoCall').onclick=action(()=>startCall('video'));$('acceptCall').onclick=action(async()=>{let c=call;if(!c)return;try{clearTimeout(c.timer);clearInterval(c.ringer);showCall(c);let pc=await peer(c);await pc.setRemoteDescription(c.offer);let answer=await pc.createAnswer();await pc.setLocalDescription(answer);await sendSignal(c,{type:'answer',sdp:pc.localDescription.toJSON()});c.incoming=false;await flush(c)}catch(e){await sendSignal(c,{type:'decline'}).catch(()=>{});endLocal();throw e}});$('endCall').onclick=action(async()=>{let c=call;if(!c)return;endLocal();await sendSignal(c,{type:c.incoming?'decline':'hangup'})});$('toggleMic').onclick=()=>{let track=call?.stream?.getAudioTracks()[0];if(track){track.enabled=!track.enabled;$('toggleMic').setAttribute('aria-pressed',String(!track.enabled));$('toggleMic').textContent=track.enabled?'Mute':'Unmute'}};$('toggleCam').onclick=()=>{let track=call?.stream?.getVideoTracks()[0];if(track){track.enabled=!track.enabled;$('toggleCam').setAttribute('aria-pressed',String(!track.enabled));$('toggleCam').textContent=track.enabled?'Camera off':'Camera on'}};
+function endLocal(){let c=call;call=null;if(c){clearTimeout(c.timer);stopCallTone(c);c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop())}$('callOverlay').hidden=true;$('localVideo').srcObject=null;$('remoteVideo').srcObject=null}
+$('voiceCall').onclick=action(()=>startCall('voice'));$('videoCall').onclick=action(()=>startCall('video'));$('acceptCall').onclick=action(async()=>{let c=call;if(!c)return;try{clearTimeout(c.timer);stopCallTone(c);showCall(c);let pc=await peer(c);await pc.setRemoteDescription(c.offer);let answer=await pc.createAnswer();await pc.setLocalDescription(answer);await sendSignal(c,{type:'answer',sdp:pc.localDescription.toJSON()});c.incoming=false;await flush(c)}catch(e){await sendSignal(c,{type:'decline'}).catch(()=>{});endLocal();throw e}});$('endCall').onclick=action(async()=>{let c=call;if(!c)return;endLocal();await sendSignal(c,{type:c.incoming?'decline':'hangup'})});$('toggleMic').onclick=()=>{let track=call?.stream?.getAudioTracks()[0];if(track){track.enabled=!track.enabled;$('toggleMic').setAttribute('aria-pressed',String(!track.enabled));$('toggleMic').textContent=track.enabled?'Mute':'Unmute'}};$('toggleCam').onclick=()=>{let track=call?.stream?.getVideoTracks()[0];if(track){track.enabled=!track.enabled;$('toggleCam').setAttribute('aria-pressed',String(!track.enabled));$('toggleCam').textContent=track.enabled?'Camera off':'Camera on'}};
 try{applyAppearance(localStorage.getItem('cc-theme'))}catch{applyAppearance('light')}
 window.addEventListener('storage',e=>{if(e.key==='cc-theme'){applyAppearance(e.newValue);if(tab==='settings')renderList();if($('dialog').open&&$('dialog').querySelector('.theme-option'))chooseAppearance()}});
 setupUI();if(hosted)$('railAvatar').onclick=profile;if(!hosted&&'serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});window.addEventListener('DOMContentLoaded',()=>sync(),{once:true});setInterval(()=>{if(user||$('app').classList.contains('v-local'))sync()},hosted?2000:1250);

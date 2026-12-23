@@ -94,6 +94,7 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict')
  }
  if(process.env.SHARE_TEST){
   const b=await browser.newContext({userAgent:process.env.MOCK_PROJECTION?'Android VynkScreen/1 ConnectChatAndroid/5.20.0':undefined,viewport:{width:380,height:760},serviceWorkers:'block'})
+  for(const ctx of [context,b])await ctx.grantPermissions(['microphone','camera'],{origin:base})
   if(!process.env.MEDIA_BENCH)await b.route('**/*',localRoute)
   const other=await b.newPage()
   for(const p of [page,other])p.on('pageerror',e=>console.log('error',e.message.slice(0,140)))
@@ -1008,7 +1009,9 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict')
  await snap('black')
  await page.emulateMedia({reducedMotion:'reduce'})
  const stability=await page.evaluate(()=>{
-  const saved=msgs,video=thread.querySelector('video'),now=Date.now()
+  const saved=msgs,priorLimit=renderLimit,video=thread.querySelector('video'),now=Date.now()
+  // Keep the existing video and all synthetic rows inside the visible window.
+  renderLimit=older.length+saved.length+81
   const make=i=>({id:'qa-'+i,created:now+i,sender:user.id,body:'Test message '+i,kind:'text',reactions:[]})
   msgs=[...saved,...Array.from({length:80},(_,i)=>make(i))]
   renderChat()
@@ -1024,7 +1027,7 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict')
    Math.abs(middle.getBoundingClientRect().top-before)<1,!latest.hidden,!!middle.querySelector('.read')]
   latest.click()
   results.push(nearEnd())
-  msgs=saved
+  msgs=saved;renderLimit=priorLimit
   renderChat()
   return results
  })

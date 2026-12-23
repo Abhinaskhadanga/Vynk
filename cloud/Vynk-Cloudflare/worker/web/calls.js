@@ -260,10 +260,123 @@ const shareNote=el('div','share-note')
 shareNote.setAttribute('role','status');shareNote.hidden=true
 $('callButtons').before(shareNote)
 const nativeDisplay=navigator.userAgent.includes('VynkScreen/1')
+// Keep voice independent from hidden video and display-track changes.
+const callSound=document.createElement('audio')
+callSound.id='callAudio'
+callSound.autoplay=true
+$('callOverlay').append(callSound)
+const routeBridge=navigator.userAgent.includes('VynkRoute/1')
+function callIssue(c,stage,error){
+ console.warn('vynk.call',{stage,kind:c.kind,transport:c.relay?'https':'rtc',
+  state:c.pc?.connectionState||'new',reason:error?.name||'unknown',status:error?.status})
+}
+function audioRetry(c){
+ if(!c||call!==c||c.ending||c.held)return
+ const context=c.relay?c.audio:null
+ if(!context&&!callSound.srcObject)return
+ unmute.hidden=false
+ const attempt=++c.playAttempt
+ const play=context?context.resume():callSound.play()
+ play.then(()=>{
+  if(call===c&&attempt===c.playAttempt)unmute.hidden=context?context.state==='running':!callSound.paused
+ }).catch(e=>{
+  if(call!==c||attempt!==c.playAttempt)return
+  callIssue(c,'playback',e)
+  unmute.hidden=false
+  statusLine.textContent='Audio paused. Tap Play audio and check your output device.'
+ })
+}
+callSound.onplaying=()=>{if(call&&!call.relay&&!callSound.paused)unmute.hidden=true}
+callSound.onpause=()=>{if(call&&callSound.paused&&!call.held&&!call.relay&&callSound.srcObject)unmute.hidden=false}
+function resumeMedia(){
+ const c=call
+ if(!c||document.hidden||c.held||!c.started)return
+ if(c.relay?c.audio?.state!=='running':callSound.paused)audioRetry(c)
+ if(c.routeStarted)routeCall(c,'status')
+ if(!c.relay&&['failed','disconnected'].includes(c.pc.connectionState)&&!c.disconnected)c.pc.onconnectionstatechange?.()
+ keepScreen(c)
+}
+document.addEventListener('visibilitychange',resumeMedia)
+window.addEventListener('online',resumeMedia)
+async function keepScreen(c){
+ if(!navigator.wakeLock||document.hidden||c.lockPending||c.screenLock||call!==c)return
+ c.lockPending=true
+ try{
+  const lock=await navigator.wakeLock.request('screen')
+  if(call!==c||c.ending){await lock.release();return}
+  c.screenLock=lock
+  lock.addEventListener('release',()=>{if(c.screenLock===lock)c.screenLock=null})
+ }catch(e){callIssue(c,'wake',e)}finally{c.lockPending=false}
+}
+function routeCall(c,mode){
+ if(!routeBridge||!c||call!==c)return
+ const state=prompt('ConnectChat.audio',mode)
+ if(!state){if(mode!=='end')toast('Output unavailable. Check the connected audio device.');return}
+ if(mode==='end')return
+ speakerButton.hidden=false
+ speakerButton.textContent=state==='speaker'?'Use earpiece':'Use speaker'
+ speakerButton.setAttribute('aria-pressed',String(state==='speaker'))
+ if(mode==='earpiece'||mode==='speaker')setTimeout(()=>{if(call===c)routeCall(c,'status')},500)
+}
+const speakerButton=btn('Use speaker',()=>routeCall(call,speakerButton.getAttribute('aria-pressed')==='true'?'earpiece':'speaker'),'audio-route')
+const holdButton=btn('Hold',()=>{
+ const c=call
+ if(!c?.started||c.selecting||c.switching)return
+ c.held=!c.held
+ if(c.held){stopDisplay(c);unmute.hidden=true}
+ for(const track of c.stream.getTracks()){
+  if(c.held){track.beforeHold=track.enabled;track.enabled=false}
+  else track.enabled=track.beforeHold
+ }
+ callSound.muted=c.held
+ if(c.output)c.output.gain.value=c.held?0:1
+ holdButton.textContent=c.held?'Resume':'Hold'
+ holdButton.setAttribute('aria-pressed',String(c.held))
+ for(const button of [$('toggleMic'),$('toggleCam'),shareButton,flipButton])button.disabled=c.held
+ if(!c.held)audioRetry(c)
+},'hold-call')
+const flipButton=btn('Flip camera',async()=>{
+ const c=call
+ if(!c?.started||c.display||c.held||c.switching||c.selecting||c.restoring)return
+ const old=c.stream.getVideoTracks()[0]
+ const facing=(old.getSettings().facingMode||c.facing||'user')==='user'?'environment':'user'
+ let next
+ c.switching=true;flipButton.disabled=shareButton.disabled=true
+ try{
+  const replacement=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{exact:facing},frameRate:{ideal:30}}})
+  next=replacement.getVideoTracks()[0]
+  if(call!==c||!next)return
+  next.enabled=old.enabled
+  if(!c.relay)await c.screenSender.replaceTrack(next)
+  if(call!==c)return
+  c.stream.removeTrack(old);c.stream.addTrack(next);old.stop();c.facing=facing;next=null
+  if(c.senderMovie){c.senderMovie.stop();c.senderMovie=startMovie(c)}
+ }catch(e){callIssue(c,'flip',e);if(call===c)toast('Cannot switch cameras. Check camera access or use another device.')}
+ finally{next?.stop();c.switching=false;if(call===c){flipButton.disabled=false;displayControls(c)}}
+},'flip-camera')
+for(const b of [speakerButton,holdButton,flipButton]){
+ b.hidden=true;$('endCall').before(b)
+}
+async function callCapture(c,options){
+ try{
+  try{return await navigator.mediaDevices.getUserMedia(options)}
+  catch(e){
+   if(!['OverconstrainedError','ConstraintNotSatisfiedError'].includes(e.name)||call!==c)throw e
+   callIssue(c,'constraints',e)
+   return await navigator.mediaDevices.getUserMedia({audio:true,video:!!options.video})
+  }
+ }catch(e){
+  callIssue(c,'capture',e)
+  const devices=options.video?'microphone and camera':'microphone'
+  throw Error(e.name==='NotAllowedError'?'Allow '+devices+' in app or site settings, then retry.':'Check your '+devices+', close other calling apps and retry.')
+ }
+}
 function displayControls(c){
  if(call!==c)return
  shareButton.hidden=!c.started||!c.remoteDisplay
- shareButton.disabled=!!c.selecting
+ shareButton.disabled=!!(c.selecting||c.held||c.switching||c.restoring)
+ flipButton.hidden=!c.started||c.kind!=='video'||!!c.display
+ holdButton.hidden=!c.started
  shareButton.textContent=c.selecting?'Choosing…':c.display?'Stop sharing':'Share screen'
  shareButton.classList.toggle('sharing',!!c.display)
  $('toggleCam').hidden=c.kind!=='video'||!!c.display||!!c.incoming
@@ -280,7 +393,7 @@ function screenChannel(c,ch){
  ch.onmessage=e=>{
   if(call!==c||c.relay||!['on','off'].includes(e.data))return
   c.remoteScreen=e.data==='on';displayControls(c)
-  if(c.remoteScreen){$('remoteVideo').play().catch(()=>{});watchRemote(c)}
+  if(c.remoteScreen){$('remoteVideo').play().catch(e=>callIssue(c,'screen-play',e));watchRemote(c)}
   else if(c.kind==='voice'){qualityLine.hidden=true;clearTimeout(c.stall)}
  }
  ch.onclose=()=>{if(call===c&&!c.relay){c.remoteScreen=false;displayControls(c)}}
@@ -293,11 +406,19 @@ function stopDisplay(c){
  clearTimeout(d.timer);clearTimeout(d.receiptTimeout)
  d.track?.stop();d.preview?.pause()
  if(d.preview)d.preview.srcObject=null
- if(c.displayChannel?.readyState==='open')try{c.displayChannel.send('off')}catch{}
- if(call===c){
-  if(!c.relay&&!c.ending&&c.screenSender)c.screenSender.replaceTrack(c.stream.getVideoTracks()[0]||null).catch(()=>toast('Could not restore the camera'))
+ if(call!==c||c.ending)return
+ const done=()=>{
+  c.restoring=false
+  if(call!==c||c.ending||c.display)return
+  if(c.displayChannel?.readyState==='open')try{c.displayChannel.send('off')}catch(e){callIssue(c,'display-stop',e)}
   displayControls(c)
  }
+ if(c.relay||!c.screenSender){done();return}
+ c.restoring=true
+ displayControls(c)
+ return c.screenSender.replaceTrack(c.stream.getVideoTracks()[0]||null).catch(e=>{
+  if(call===c&&!c.relay){callIssue(c,'restore-camera',e);toast('Could not restore camera. End the call and retry.')}
+ }).finally(done)
 }
 async function nativeScreen(c,d){
  d.key=prompt('ConnectChat.screen','start')
@@ -346,8 +467,8 @@ async function nativeScreen(c,d){
 }
 async function toggleDisplay(){
  const c=call
- if(!c||!c.started||c.selecting||!c.remoteDisplay)return
- if(c.display){stopDisplay(c);return}
+ if(!c||!c.started||c.selecting||c.held||c.switching||c.restoring||!c.remoteDisplay)return
+ if(c.display)return stopDisplay(c)
  if(!nativeDisplay&&!navigator.mediaDevices?.getDisplayMedia)throw Error('Use the updated Android app or a desktop browser to share.')
  if(!c.relay&&(!c.screenSender||c.displayChannel?.readyState!=='open'))throw Error('Waiting for the call connection. Try again shortly.')
  const d=c.display={sent:new Map()}
@@ -370,7 +491,7 @@ async function toggleDisplay(){
  }catch(e){
   if(c.display===d)stopDisplay(c)
   if(e.message==='Sharing stopped'||e.message==='Screen selection cancelled')return
-  if(e.name!=='NotAllowedError'&&call===c)throw e
+  if(call===c)throw e.name==='NotAllowedError'?Error('Sharing cancelled or denied. Choose a screen to retry.'):e
  }finally{c.selecting=false;displayControls(c)}
 }
 
@@ -760,7 +881,7 @@ function displayPacket(c,buffer,seq){
   const buf=audio.createBuffer(1,pcm.length,16000),out=buf.getChannelData(0)
   for(let i=0;i<pcm.length;i++)out[i]=pcm[i]/32768
   if(c.playAt>audio.currentTime+.36)return
-  const src=audio.createBufferSource();src.buffer=buf;src.connect(audio.destination)
+  const src=audio.createBufferSource();src.buffer=buf;src.connect(c.output)
   c.playAt=c.playAt>audio.currentTime?c.playAt:audio.currentTime+.06
   src.start(c.playAt);c.playAt+=buf.duration
  }
@@ -769,7 +890,8 @@ async function compatibility(c,announce=true){
  if(call!==c||c.relay)return
  if(!c.mediaKey){if(c.pc?.connectionState==='failed')stopFailed(c);return}
  stopDisplay(c);c.remoteScreen=false
- c.relay=true;clearInterval(c.bandwidth)
+ c.relay=true;clearInterval(c.bandwidth);clearInterval(c.duration)
+  c.playAttempt++;callSound.pause();callSound.srcObject=null
  // Fall back to a lighter camera workload only after transport pressure is sustained.
  c.mediaPressure=0
  if(!c.fastFallback&&c.turnUnreachable&&!c.hasRelay&&c.route==='auto'&&c.pc.iceGatheringState==='complete')pauseRelayRetry()
@@ -784,7 +906,9 @@ async function compatibility(c,announce=true){
   $('callText').textContent='Connecting over HTTPS…'
   statusLine.textContent='Encrypted HTTPS'
   const audio=c.audio=new AudioContext()
-  if(audio.state==="suspended"){unmute.hidden=false;unmute.onclick=action(async()=>{await audio.resume();unmute.hidden=true});audio.resume().then(()=>{if(call===c)unmute.hidden=true}).catch(()=>{})}
+  c.output=audio.createGain();c.output.gain.value=c.held?0:1;c.output.connect(audio.destination)
+  audio.onstatechange=()=>{if(call===c&&!c.held)unmute.hidden=audio.state==='running'}
+  if(audio.state!=='running')audioRetry(c)
   await audio.audioWorklet.addModule('/audio.js')
   if(call!==c)return
   const input=audio.createMediaStreamSource(c.stream),capture=new AudioWorkletNode(audio,'call-pcm')
@@ -822,6 +946,7 @@ async function compatibility(c,announce=true){
    const current=++seq,sentAt=Date.now()
    try{
     const audioParts=samples.splice(0)
+    if(c.held||!c.stream.getAudioTracks()[0]?.enabled)audioParts.length=0
     let video
     const presenting=c.display
     if(presenting?.preview||presenting?.jpeg){
@@ -888,7 +1013,7 @@ async function compatibility(c,announce=true){
      displayPacket(c,buffer,frame.seq)
      if(!started){started=true;connected(c)}
     }
-   }catch{slowUntil=Date.now()+5000}finally{inflight--}
+   }catch(e){if(!c.reportedExchange){callIssue(c,'exchange',e);c.reportedExchange=true}slowUntil=Date.now()+5000}finally{inflight--}
   }
   const cadence=c.shortPackets?180:c.kind==='voice'||c.fastMedia?230:300
   // For an active VP8 encoder there is nothing to sample between packets.
@@ -900,7 +1025,7 @@ async function compatibility(c,announce=true){
    c.exchange=setTimeout(pump,full?cadence:cadence/slots)
   }
   c.exchange=setTimeout(pump,c.senderMovie?.active?cadence:cadence/slots)
- }catch(error){console.warn('Call media setup failed',error.name,error.message);stopFailed(c)}
+ }catch(error){callIssue(c,'fallback-setup',error);stopFailed(c)}
 }
 function relayTiming(c){
  const d=c.display
@@ -910,8 +1035,8 @@ function relayTiming(c){
 function connected(c){
  if(call!==c)return
  clearTimeout(c.retry701);clearTimeout(c.connectTimer);clearTimeout(c.disconnected)
- c.started=c.started||Date.now();displayControls(c)
- const update=()=>{if(c.relay)relayTiming(c);const s=Math.floor((Date.now()-c.started)/1000);$('callText').textContent='Connected · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+ c.started=c.started||Date.now();displayControls(c);keepScreen(c)
+ const update=()=>{if(c.relay)relayTiming(c);const s=Math.floor((Date.now()-c.started)/1000);$('callText').textContent=(c.held?'On hold · ':'Connected · ')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
  update();clearInterval(c.duration);c.duration=setInterval(update,1000)
 }
 function stopFailed(c){
@@ -932,13 +1057,27 @@ function monitor(c){
   },c.hasCandidate?4000:900)
  }
  c.connectTimer=setTimeout(()=>{if(c.pc.connectionState!=='connected'&&call===c&&!c.relay)c.mediaKey?compatibility(c):stopFailed(c)},c.route==='relay'?25000:12000)
+ c.retryListener=retry
  c.pc.addEventListener('icegatheringstatechange',retry)
  c.pc.addEventListener('icecandidateerror',retry)
  retry()
 }
 function cleanMedia(c){
  clearInterval(c.bandwidth)
- c.ending=true;stopDisplay(c);c.displayChannel?.close()
+ c.ending=true
+ if(c.routeStarted)routeCall(c,'end')
+ for(const b of [speakerButton,holdButton,flipButton])b.hidden=true
+ c.screenLock?.release().catch(e=>callIssue(c,'release',e))
+ c.playAttempt++;callSound.pause();callSound.srcObject=null
+ if(c.audio)c.audio.onstatechange=null
+ if(c.displayChannel)c.displayChannel.onmessage=c.displayChannel.onclose=null
+ if(c.capture)c.capture.port.onmessage=null
+ if(c.pc){
+  c.pc.ontrack=c.pc.onconnectionstatechange=c.pc.onicecandidate=c.pc.onicecandidateerror=c.pc.ondatachannel=null
+  for(const event of ['icegatheringstatechange','icecandidateerror'])if(c.retryListener)c.pc.removeEventListener(event,c.retryListener)
+ }
+ c.remoteStream?.getTracks().forEach(t=>{t.onended=t.onunmute=null;t.stop()})
+ stopDisplay(c);c.displayChannel?.close()
  $('callOverlay').classList.remove('presenting')
  shareNote.hidden=shareButton.hidden=true
  clearTimeout(c.stall);qualityLine.hidden=true;qualityLine.textContent=''
@@ -1007,17 +1146,24 @@ showCall=function(c,incoming=false){
 const originalEnd=endLocal
 endLocal=function(){if(call)cleanMedia(call);originalEnd()}
 peer=async function(c){
- if(!navigator.mediaDevices||!window.RTCPeerConnection)throw Error('Calling requires a browser with microphone access')
-  unmute.onclick=action(async()=>{await $('remoteVideo').play();unmute.hidden=true})
+ if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error('Calling requires a browser with microphone access')
+ c.playAttempt=0
+ unmute.onclick=()=>audioRetry(c)
+ callSound.volume=1;callSound.muted=false
+ $('remoteVideo').muted=true
+ holdButton.textContent='Hold';holdButton.setAttribute('aria-pressed','false')
+ for(const button of [$('toggleMic'),$('toggleCam'),flipButton,shareButton])button.disabled=false
  await initMediaKey(c).catch(()=>{c.route='auto'})
  if(call!==c)throw Error('Call ended')
  const localOnly={servers:[]}
  const ice=(c.route==='compat'||c.fastFallback)?localOnly:api('ice',{target:c.other}).catch(error=>({...localOnly,error}))
- const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1},latency:{ideal:.02}},video:c.kind==='video'?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:navigator.connection?.saveData?30:60},facingMode:'user'}:false})
+ const stream=await callCapture(c,{audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1},latency:{ideal:.02}},video:c.kind==='video'?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:navigator.connection?.saveData?30:60},facingMode:'user'}:false})
  if(call!==c){stream.getTracks().forEach(t=>t.stop());throw Error('Call ended')}
  c.stream=stream
+ if(routeBridge){c.routeStarted=true;routeCall(c,'start')}
  $('localVideo').srcObject=stream
- const {servers,error}=await ice
+ const {servers,error,relayStatus}=await ice
+ if(error||relayStatus)callIssue(c,'ice-service',error||{name:relayStatus})
  if(error&&(error.status===403||error.status===401||c.route==='relay'))throw error
  if(call!==c)throw Error('Call ended')
  const requireRelay=c.route==='relay'
@@ -1068,7 +1214,12 @@ peer=async function(c){
   if(call!==c||c.relay)return
   const remote=c.remoteStream||(c.remoteStream=new MediaStream())
   if(!remote.getTracks().includes(e.track))remote.addTrack(e.track)
-  if($('remoteVideo').srcObject!==remote)$('remoteVideo').srcObject=remote
+  if(e.track.kind==='audio'){
+   callSound.srcObject=new MediaStream([e.track])
+   audioRetry(c)
+   e.track.onunmute=()=>{if(call===c&&!c.relay&&callSound.paused)audioRetry(c)}
+   e.track.onended=()=>{if(call===c&&!c.relay){callIssue(c,'audio-ended');c.mediaKey?compatibility(c):stopFailed(c)}}
+  }else $('remoteVideo').srcObject=new MediaStream([e.track])
   if(e.track.kind==='audio'&&'jitterBufferTarget' in e.receiver)try{e.receiver.jitterBufferTarget=40}catch{}
   if(c.kind==='video'){
    watchRemote(c)
@@ -1077,7 +1228,7 @@ peer=async function(c){
     try{e.receiver.jitterBufferTarget=45}catch{}
    }
   }
-  $('remoteVideo').play().catch(()=>{if(call===c&&!c.relay)unmute.hidden=false})
+  if(e.track.kind==='video')$('remoteVideo').play().catch(e=>callIssue(c,'video-play',e))
  }
  pc.onicecandidate=e=>{
   if(!e.candidate||call!==c||c.relay)return
@@ -1089,6 +1240,7 @@ peer=async function(c){
  pc.onconnectionstatechange=()=>{
   if(call!==c||c.relay)return
   if(pc.connectionState==='connected'){
+   clearTimeout(c.disconnected);c.disconnected=null
    if(c.hasRelay)resetRelayRetry()
    statusLine.textContent='WebRTC'
    pc.getStats().then(stats=>{
@@ -1106,7 +1258,7 @@ peer=async function(c){
    connected(c);watchBandwidth(c)
   }
   if(pc.connectionState==='disconnected'||pc.connectionState==='failed'){
-   clearInterval(c.duration);$('callText').textContent='Reconnecting…'
+   callIssue(c,'connection');clearInterval(c.duration);$('callText').textContent='Reconnecting…'
    clearTimeout(c.disconnected)
    c.disconnected=setTimeout(()=>{if(call!==c||c.relay||pc.connectionState==='connected')return;c.mediaKey?compatibility(c):stopFailed(c)},pc.connectionState==='failed'?1000:5000)
   }
@@ -1127,6 +1279,17 @@ sendSignal=async function(c,p){
     if(error.status===409&&delay)return
     if(delay===1200||error.status&&error.status<500)throw error
    }
+  }
+ }
+ if(p.type==='ice'){
+  try{return await basicSend(c,p)}
+  catch(e){
+   if(call!==c||c.relay)return
+   callIssue(c,'local-ice',e)
+   if(e.status&&e.status<500)return
+   await new Promise(resolve=>setTimeout(resolve,250))
+   if(call===c&&!c.relay)await basicSend(c,p).catch(err=>callIssue(c,'local-ice-retry',err))
+   return
   }
  }
  if(!['offer','answer'].includes(p.type))return basicSend(c,p)
@@ -1163,10 +1326,12 @@ receiveSignal=async function(s){
   if(v.type==='fallback'){if(c.mediaKey&&c.stream)await compatibility(c,false);return}
   if(v.type==='ice'&&c.relay)return
   if(v.type==='answer'&&c.pc&&!c.offer){
+   if(c.answered||c.relay)return
    c.answered=true;clearTimeout(c.timer)
    c.shortPackets=v.media180===true;c.receipts=v.receiptV1===true;c.fastMedia=v.fastMedia===true;c.remoteDisplay=v.displayV1===true;c.remotePrefersRelay=v.compat;c.pairs=v.pairs===true;c.motion=v.motion===true;c.remoteVp=v.vp===true;c.remoteHD=v.hd===true
    $('callText').textContent='Connecting…'
    await bindMediaKey(c,v.share)
+   if(call!==c)return
    await priorReceive(s)
    monitor(c);return
   }
@@ -1176,10 +1341,11 @@ receiveSignal=async function(s){
 $('acceptCall').onclick=action(async()=>{
  const c=call
  if(!c?.incoming||c.accepting)return
- c.accepting=true;clearTimeout(c.timer);clearInterval(c.ringer);clearAlert();showCall(c)
+ c.accepting=true;clearTimeout(c.timer);stopCallTone(c);clearAlert();showCall(c)
  try{
   const pc=await peer(c)
   await bindMediaKey(c,c.remoteShare)
+  if(call!==c)return
   await pc.setRemoteDescription(c.offer)
   if(c.kind==='voice'&&c.remoteDisplay){
    const video=pc.getTransceivers().find(t=>t.receiver.track.kind==='video')

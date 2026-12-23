@@ -122,6 +122,7 @@ const host='http://127.0.0.1:'+(Number(process.env.PORT)||3286)
     }
    }
   })
+  await p.route('**/api/state*',r=>r.continue({headers:{...r.request().headers(),'x-qa':side}}))
   await p.goto(host+'/qa/'+side)
   if(process.env.TEST_APK)for(const name of ['calls.js','app.js','advanced-client.js'])assert(fromAPK.has(name),name+' not loaded from APK')
   await p.waitForFunction(()=>window.qaReady&&user&&chat()?.other)
