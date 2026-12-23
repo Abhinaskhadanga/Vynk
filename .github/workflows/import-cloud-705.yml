@@ -1,0 +1,53 @@
+name: Import Vynk Cloud 5.20.5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-cloud-705.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.event.before == '5d158ec429b4028ad067fc48da146eb338be8e11' && github.repository == 'Abhinaskhadanga/Vynk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify both draft assets against the tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          id=$(gh api "$api" --jq '.[] | select(.draft and .name == "Vynk Cloud 5.20.5") | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          for ext in apk patch; do
+            file="Vynk-Cloud-5.20.5.$ext"
+            asset=$(gh api "$api/$id/assets" | jq -er --arg n "$file" '.[] | select(.name == $n) | .id')
+            [[ "$asset" =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "$api/assets/$asset" > "$RUNNER_TEMP/$file"
+          done
+          cd "$RUNNER_TEMP"
+          echo '0d3f63570feb8225cea5135e4167adb20d08956ec08bacf02d210a0f361e72c2  Vynk-Cloud-5.20.5.apk' | sha256sum -c -
+          echo 'b7338d22f13b1a1edf02deff17f01b8d96db225f36fc32ea91b67fe63278165f  Vynk-Cloud-5.20.5.patch' | sha256sum -c -
+      - name: Apply tested source and signed APK to main
+        run: |
+          set -euo pipefail
+          git apply --check --index "$RUNNER_TEMP/Vynk-Cloud-5.20.5.patch"
+          git apply --index "$RUNNER_TEMP/Vynk-Cloud-5.20.5.patch"
+          apk=cloud/Vynk-Cloudflare/release/Vynk-Cloud-5.20.5.apk
+          test ! -e "$apk"
+          cp "$RUNNER_TEMP/Vynk-Cloud-5.20.5.apk" "$apk"
+          git add -f -- "$apk"
+          git diff --cached --check
+          git diff --cached --stat
+          test "$(git diff --cached --name-only | wc -l)" -eq 55
+          export GIT_INDEX_FILE="$RUNNER_TEMP/imported-index"
+          git read-tree "$(GIT_INDEX_FILE=.git/index git write-tree)"
+          git update-index --force-remove .github/workflows/import-cloud-705.yml
+          test "$(git write-tree)" = '319e0515c77b144659e4f46349d44a95338282a4'
+          unset GIT_INDEX_FILE
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Release Vynk Cloud 5.20.5 with safe links, photo quality controls and adaptive calls'
+          git push origin HEAD:main
+
