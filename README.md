@@ -1,10 +1,69 @@
-# Vynk Cloud 5.20.5
+# Vynk · Messaging and WebRTC calls
+
+[Open the web app](https://vynk.abhinas-apps.workers.dev/) · [Cloud setup](cloud/README.md) · [Performance report](PERFORMANCE.md) · [Android release](https://github.com/Abhinaskhadanga/Vynk/releases/tag/cloud-5.20.5)
+
+Vynk is an Android and web communication prototype with messaging, voice and video calls, screen sharing and encrypted backups. The Android client and web app share a Cloudflare Worker. Use test accounts and fictional conversations when exploring this unaudited prototype.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    a["Android client"] --> api["Cloudflare Worker"]
+    b["Web client"] --> api
+    api --> db["D1 · messages and sessions"]
+    api --> kv["Workers KV · uploaded media"]
+    api --> assets["Web assets and Android release"]
+    a <-->|"WebRTC media"| b
+```
+
+The diagram shows a direct call. Signaling passes through the application server. WebRTC can also use a TURN relay when a direct connection is unavailable. A separate HTTPS compatibility mode supports fallback calling. Network conditions and device behavior affect which path works.
+
+| Code to inspect | Responsibility |
+| --- | --- |
+| [Web client](cloud/Vynk-Cloudflare/local/public/) | Chat interface and browser interactions. |
+| [Worker routes](cloud/Vynk-Cloudflare/worker/index.js) | `GET /api/state` refreshes conversation state. `POST /api/message` sends a message. `POST /api/signal` exchanges call signaling. |
+| [Media adapter](cloud/Vynk-Cloudflare/worker/media.js) | Stores uploads separately from relational records. |
+| [Android client](cloud/android-work/) | Packages the mobile client and its release checks. |
+| [Cloud deployment guide](cloud/Vynk-Cloudflare/README.md) | Explains the Worker, D1, KV and static asset bindings. |
+
+## What changed in the browser benchmarks?
+
+The [5.20.0 performance study](PERFORMANCE.md) used local Chromium sessions with synthetic media and simulated network profiles. Times below are medians in milliseconds. Each cell compares 5.19.0 with 5.20.0.
+
+| Profile | Cold page load | Open a chat | Reopen a chat |
+| --- | ---: | ---: | ---: |
+| Wi-Fi | 1,699 → 954 | 146 → 63 | 102.5 → 29 |
+| Mobile | 949.5 → 1,623 | 286 → 123 | 218 → 23 |
+
+Chat navigation was faster in both profiles. Cold navigation on the simulated mobile network was slower. The cold-start measurements used two trials per version and profile, while each chat measure used six. Physical Android devices and real carrier networks still need separate testing.
+
+## Run the Cloud checks
+
+Use Node.js 22.13 or later. From the repository root, run the following commands.
+
+```bash
+cd cloud/Vynk-Cloudflare
+npm ci
+npm test
+npm run preview
+```
+
+The test runner builds the web bundle and executes its checks. The preview command runs a Wrangler dry run. It does not publish a release. Follow the [Cloud guide](cloud/README.md) for deployment and Android updates. Keep signing material and credentials outside Git.
+
+## Release history and installation notes
+
+Vynk Cloud and the original Android application have different package identities. Check the edition before following an upgrade procedure.
+
+<details>
+<summary>Cloud 5.20.5, original 5.20.0 and earlier release notes</summary>
+
+## Vynk Cloud 5.20.5
 
 [Cloud source and deployment guide](cloud/README.md) · [Android Cloud release](https://github.com/Abhinaskhadanga/Vynk/releases/tag/cloud-5.20.5)
 
 The Cloud app uses its own Android package. The original project follows below.
 
-# Vynk 5.20.0
+## Vynk 5.20.0
 
 [Android APK](https://github.com/Abhinaskhadanga/Vynk/releases/download/v5.20.0/Vynk-5.20.0.apk) · [Project ZIP](https://github.com/Abhinaskhadanga/Vynk/releases/download/v5.20.0/Vynk-5.20.0.zip) · [Release notes and checksums](https://github.com/Abhinaskhadanga/Vynk/releases/tag/v5.20.0) · [Benchmarks](PERFORMANCE.md)
 
@@ -630,3 +689,5 @@ This is a prototype. The hosted 4.9 client uses the experimental encryption desc
 
 For the optional appearance test, install Playwright and its Chromium browser, start a fresh local server with PORT=3398 npm run dev, then run node scripts/check-theme.cjs from the project root in another terminal.
 Restart the local test server with an empty database before running node scripts/check-individual.cjs for the three-account chat appearance test.
+
+</details>
